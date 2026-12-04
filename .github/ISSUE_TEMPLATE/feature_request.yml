@@ -1,0 +1,71 @@
+name: Feature Request
+description: Suggest a new feature, sensor, customization option, or UI/performance improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to make ZenithBar faster, cleaner, or more useful? Share the details below!
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      description: Which area of ZenithBar does this suggestion belong to?
+      options:
+        - UI / Visual & Themes
+        - Hardware Telemetry / Sensors
+        - Docking / Multi-Monitor
+        - Settings & Customization
+        - Performance & Resource Usage
+        - Windows Integration
+        - Linux / Wayland Support
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Target Platform
+      options:
+        - Both Windows & Linux
+        - Windows only
+        - Linux only
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What problem does this solve, or what workflow are you trying to improve?
+      placeholder: I'm trying to monitor / configure...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe how you would like this feature or improvement to look and behave.
+      placeholder: It would be great if ZenithBar could...
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives, References, or Mockups
+      description: Optional — describe any workarounds, similar apps/UIs for inspiration, or attach screenshots/mockups.
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and feature requests to make sure this isn't a duplicate.
+          required: true
+        - label: I'd be interested in helping test or contribute a PR for this feature.
+          required: false

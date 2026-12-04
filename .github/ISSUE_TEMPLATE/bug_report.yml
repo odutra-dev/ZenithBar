@@ -1,0 +1,108 @@
+name: Bug Report
+description: Report a bug, crash, UI glitch, or hardware sensor issue in ZenithBar
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please fill in as much detail as possible so we can reproduce and fix it quickly.
+        If available, please attach `zenithbar.log` (or `zenithbar_crash.log`):
+        - **Windows:** `%LOCALAPPDATA%\ZenithBar\zenithbar.log` (or next to `Settings.json` in portable mode)
+        - **Linux:** `~/.local/state/zenithbar/zenithbar.log` (or next to `Settings.json` in portable mode)
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      description: Which part of ZenithBar is affected?
+      options:
+        - UI / Layout
+        - Dock / AppBar / Multi-Monitor
+        - CPU Telemetry / PawnIO
+        - GPU Telemetry
+        - RAM / Storage / Network
+        - System Tray / Hotkeys
+        - Settings / Localization
+        - Auto-Updater / Packaging
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Bug Description
+      description: A clear and concise description of what the bug is.
+      placeholder: Tell us what happened...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Exact steps to reproduce the behavior.
+      placeholder: |
+        1. Open ZenithBar and go to '...'
+        2. Click or enable '...'
+        3. Observe the issue...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: What did you expect to happen, and what actually happened instead?
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: ZenithBar Version & Package
+      description: Which version and distribution format are you running?
+      placeholder: e.g., v0.6.4 (ZenithBar.exe / ZenithBar-windows-x64.zip / ZenithBar-x86_64.AppImage)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System / Display Server
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux (X11)
+        - Linux (Wayland / XWayland)
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware & Monitor Setup
+      description: Optional, but very helpful for sensor, multi-monitor, or DPI bugs.
+      placeholder: |
+        - CPU: e.g., Ryzen 7 5700G / Core i7-13700K
+        - GPU: e.g., RX 6750 XT / RTX 4070
+        - Monitors: e.g., 2x (2560x1440 @ 100%, 1920x1080 @ 125%)
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Screenshots
+      description: Paste any relevant lines from `zenithbar.log` / `zenithbar_crash.log`, or drag-and-drop screenshots below.
+      render: text
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues to make sure this hasn't been reported already.
+          required: true
+        - label: I tested this on the latest ZenithBar release (or current `main` branch).
+          required: false
