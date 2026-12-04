@@ -1,13 +1,31 @@
-import { Button, CheckBox, ComboBox, ScrollView, Slider } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, Palette, ScrollView, Slider } from "std-widgets.slint";
+
+export global SettingsTheme {
+    in-out property <bool> is_dark: true;
+    in-out property <color> window_bg: #111218f4;
+    in-out property <color> card_bg: #181a24b0;
+    in-out property <color> card_border: #ffffff14;
+    in-out property <color> subtle_bg: #ffffff10;
+    in-out property <color> track_bg: #ffffff18;
+    in-out property <color> text_primary: #f1f5f9;
+    in-out property <color> text_secondary: #cbd5e1;
+    in-out property <color> text_muted: #94a3b8;
+    in-out property <color> accent: #38bdf8;
+    in-out property <color> accent_soft: #38bdf825;
+    in-out property <color> accent_border: #38bdf890;
+    in-out property <color> alert_bg: #ef444420;
+    in-out property <color> alert_border: #ef444460;
+    in-out property <color> alert_text: #fca5a5;
+}
 
 component SettingItem inherits Rectangle {
     in property <string> label: "Configuração";
     in property <string> description: "";
     height: desc_txt.text != "" ? 56px : 42px;
-    background: #00000020;
+    background: SettingsTheme.card_bg;
     border-radius: 6px;
     border-width: 1px;
-    border-color: #ffffff0a;
+    border-color: SettingsTheme.card_border;
 
     HorizontalLayout {
         padding-left: 14px;
@@ -22,13 +40,13 @@ component SettingItem inherits Rectangle {
                 text: root.label;
                 font-size: 13px;
                 font-weight: 600;
-                color: #f1f5f9;
+                color: SettingsTheme.text_primary;
                 overflow: elide;
             }
             desc_txt := Text {
                 text: root.description;
                 font-size: 11px;
-                color: #94a3b8;
+                color: SettingsTheme.text_muted;
                 visible: self.text != "";
                 overflow: elide;
             }
@@ -51,12 +69,12 @@ component OrderButtons inherits HorizontalLayout {
         height: 24px;
         border-radius: 4px;
         border-width: 1px;
-        border-color: root.can_up ? #ffffff18 : #ffffff08;
-        background: !root.can_up ? #ffffff04 : (up_ta.has-hover ? #38bdf830 : #ffffff10);
+        border-color: root.can_up ? SettingsTheme.card_border : transparent;
+        background: !root.can_up ? transparent : (up_ta.has-hover ? SettingsTheme.accent_soft : SettingsTheme.subtle_bg);
         Text {
             text: "▲";
             font-size: 10px;
-            color: root.can_up ? #e2e8f0 : #475569;
+            color: root.can_up ? SettingsTheme.text_primary : SettingsTheme.text_muted;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -72,12 +90,12 @@ component OrderButtons inherits HorizontalLayout {
         height: 24px;
         border-radius: 4px;
         border-width: 1px;
-        border-color: root.can_down ? #ffffff18 : #ffffff08;
-        background: !root.can_down ? #ffffff04 : (down_ta.has-hover ? #38bdf830 : #ffffff10);
+        border-color: root.can_down ? SettingsTheme.card_border : transparent;
+        background: !root.can_down ? transparent : (down_ta.has-hover ? SettingsTheme.accent_soft : SettingsTheme.subtle_bg);
         Text {
             text: "▼";
             font-size: 10px;
-            color: root.can_down ? #e2e8f0 : #475569;
+            color: root.can_down ? SettingsTheme.text_primary : SettingsTheme.text_muted;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -97,10 +115,10 @@ component TabButton inherits Rectangle {
 
     horizontal-stretch: 1;
     height: 38px;
-    background: root.active ? #38bdf825 : (touch.has-hover ? #ffffff12 : #ffffff08);
+    background: root.active ? SettingsTheme.accent_soft : (touch.has-hover ? SettingsTheme.track_bg : SettingsTheme.subtle_bg);
     border-radius: 6px;
     border-width: 1px;
-    border-color: root.active ? #38bdf890 : #ffffff0f;
+    border-color: root.active ? SettingsTheme.accent_border : SettingsTheme.card_border;
 
     HorizontalLayout {
         alignment: center;
@@ -114,7 +132,7 @@ component TabButton inherits Rectangle {
                 source: root.icon_source;
                 width: 15px;
                 height: 15px;
-                colorize: root.active ? #38bdf8 : #cbd5e1;
+                colorize: root.active ? SettingsTheme.accent : SettingsTheme.text_secondary;
             }
         }
 
@@ -124,7 +142,7 @@ component TabButton inherits Rectangle {
                 text: root.title;
                 font-size: 12px;
                 font-weight: root.active ? 700 : 500;
-                color: root.active ? #38bdf8 : #cbd5e1;
+                color: root.active ? SettingsTheme.accent : SettingsTheme.text_secondary;
             }
         }
     }
@@ -140,8 +158,18 @@ export component SettingsWindow inherits Window {
     icon: @image-url("../assets/icon.png");
     width: 540px;
     height: 620px;
-    background: #111218f4;
+    background: SettingsTheme.window_bg;
     default-font-family: "Segoe UI Variable Display, Segoe UI, sans-serif";
+
+    in-out property <bool> theme_is_dark: true;
+
+    init => {
+        Palette.color-scheme = root.theme_is_dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    changed theme_is_dark => {
+        Palette.color-scheme = root.theme_is_dark ? ColorScheme.dark : ColorScheme.light;
+    }
 
     // Callbacks
     callback request_save();
@@ -202,8 +230,25 @@ export component SettingsWindow inherits Window {
     in-out property <string> i18n_auto_update_label: "Automatic Update Check";
     in-out property <string> i18n_auto_update_desc: "Periodically checks for new ZenithBar versions";
     in-out property <string> i18n_btn_check_update: "Check for Updates";
+    in-out property <string> i18n_renderer_label: "Graphics Renderer";
+    in-out property <string> i18n_renderer_desc: "GPU for smoothness or Software (CPU) for zero GPU use in games (auto-restarts)";
+    in-out property <string> i18n_renderer_auto: "Auto";
+    in-out property <string> i18n_renderer_gpu: "GPU";
+    in-out property <string> i18n_renderer_software: "CPU";
 
     // Tab Style
+    in-out property <string> i18n_theme_label: "Appearance Theme";
+    in-out property <string> i18n_theme_desc: "Choose dark, light, or follow your system theme";
+    in-out property <string> i18n_theme_auto: "Auto";
+    in-out property <string> i18n_theme_dark: "Dark";
+    in-out property <string> i18n_theme_light: "Light";
+    in-out property <string> i18n_backdrop_label: "Window Backdrop (Windows 11)";
+    in-out property <string> i18n_backdrop_desc: "Mica is lightest; Acrylic adds frosted blur; Solid is opaque";
+    in-out property <string> i18n_backdrop_mica: "Mica";
+    in-out property <string> i18n_backdrop_acrylic: "Acrylic";
+    in-out property <string> i18n_backdrop_solid: "Solid";
+    in-out property <string> i18n_system_accent_label: "Use System Accent Color";
+    in-out property <string> i18n_system_accent_desc: "Matches your OS accent color for highlights and controls";
     in-out property <string> i18n_sidebar_width_label: "Sidebar Width";
     in-out property <string> i18n_sidebar_width_desc: "Custom width from 180px to 360px reserved on screen";
     in-out property <string> i18n_bg_opacity_label: "Acrylic Background Opacity";
@@ -278,8 +323,13 @@ export component SettingsWindow inherits Window {
     in-out property <bool> click_through: false;
     in-out property <bool> collapse_menu_bar: false;
     in-out property <bool> auto_update: true;
+    in-out property <string> renderer_mode: "Auto";
 
     // Aba Estilo
+    in-out property <string> theme_mode: "Dark";
+    in-out property <bool> show_backdrop_setting: false;
+    in-out property <string> backdrop_mode: "Mica";
+    in-out property <bool> use_system_accent: false;
     in-out property <int> sidebar_width: 300;
     in-out property <float> bg_opacity: 0.95;
     in-out property <bool> text_align_right: false;
@@ -332,12 +382,12 @@ export component SettingsWindow inherits Window {
                         text: root.i18n_header_title;
                         font-size: 18px;
                         font-weight: 800;
-                        color: #ffffff;
+                        color: SettingsTheme.text_primary;
                     }
                     Text {
                         text: root.i18n_header_desc;
                         font-size: 11px;
-                        color: #64748b;
+                        color: SettingsTheme.text_muted;
                     }
                 }
             }
@@ -381,7 +431,7 @@ export component SettingsWindow inherits Window {
 
         Rectangle {
             height: 1px;
-            background: #ffffff10;
+            background: SettingsTheme.card_border;
         }
 
         // Scrollable Tab View
@@ -442,10 +492,10 @@ export component SettingsWindow inherits Window {
                     }
 
                     Rectangle {
-                        background: #00000020;
+                        background: SettingsTheme.card_bg;
                         border-radius: 6px;
                         border-width: 1px;
-                        border-color: #ffffff0a;
+                        border-color: SettingsTheme.card_border;
 
                         VerticalLayout {
                             padding-left: 14px;
@@ -466,13 +516,13 @@ export component SettingsWindow inherits Window {
                                         text: root.i18n_monitor_label;
                                         font-size: 13px;
                                         font-weight: 600;
-                                        color: #f1f5f9;
+                                        color: SettingsTheme.text_primary;
                                         overflow: elide;
                                     }
                                     Text {
                                         text: root.i18n_monitor_desc;
                                         font-size: 11px;
-                                        color: #94a3b8;
+                                        color: SettingsTheme.text_muted;
                                         overflow: elide;
                                     }
                                 }
@@ -603,6 +653,30 @@ export component SettingsWindow inherits Window {
                             }
                         }
                     }
+
+                    SettingItem {
+                        label: root.i18n_renderer_label;
+                        description: root.i18n_renderer_desc;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: center;
+                            Button {
+                                text: root.renderer_mode == "Auto" ? "✔ " + root.i18n_renderer_auto : root.i18n_renderer_auto;
+                                primary: root.renderer_mode == "Auto";
+                                clicked => { root.renderer_mode = "Auto"; }
+                            }
+                            Button {
+                                text: root.renderer_mode == "GPU" ? "✔ " + root.i18n_renderer_gpu : root.i18n_renderer_gpu;
+                                primary: root.renderer_mode == "GPU";
+                                clicked => { root.renderer_mode = "GPU"; }
+                            }
+                            Button {
+                                text: root.renderer_mode == "Software" ? "✔ " + root.i18n_renderer_software : root.i18n_renderer_software;
+                                primary: root.renderer_mode == "Software";
+                                clicked => { root.renderer_mode = "Software"; }
+                            }
+                        }
+                    }
                 }
 
                 // ================= TAB 2: ESTILO =================
@@ -610,12 +684,69 @@ export component SettingsWindow inherits Window {
                     spacing: 8px;
 
                     SettingItem {
+                        label: root.i18n_theme_label;
+                        description: root.i18n_theme_desc;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: center;
+                            Button {
+                                text: root.theme_mode == "Auto" ? "✔ " + root.i18n_theme_auto : root.i18n_theme_auto;
+                                primary: root.theme_mode == "Auto";
+                                clicked => { root.theme_mode = "Auto"; }
+                            }
+                            Button {
+                                text: root.theme_mode == "Dark" ? "✔ " + root.i18n_theme_dark : root.i18n_theme_dark;
+                                primary: root.theme_mode == "Dark";
+                                clicked => { root.theme_mode = "Dark"; }
+                            }
+                            Button {
+                                text: root.theme_mode == "Light" ? "✔ " + root.i18n_theme_light : root.i18n_theme_light;
+                                primary: root.theme_mode == "Light";
+                                clicked => { root.theme_mode = "Light"; }
+                            }
+                        }
+                    }
+
+                    if root.show_backdrop_setting : SettingItem {
+                        label: root.i18n_backdrop_label;
+                        description: root.i18n_backdrop_desc;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: center;
+                            Button {
+                                text: root.backdrop_mode == "Mica" ? "✔ " + root.i18n_backdrop_mica : root.i18n_backdrop_mica;
+                                primary: root.backdrop_mode == "Mica";
+                                clicked => { root.backdrop_mode = "Mica"; }
+                            }
+                            Button {
+                                text: root.backdrop_mode == "Acrylic" ? "✔ " + root.i18n_backdrop_acrylic : root.i18n_backdrop_acrylic;
+                                primary: root.backdrop_mode == "Acrylic";
+                                clicked => { root.backdrop_mode = "Acrylic"; }
+                            }
+                            Button {
+                                text: root.backdrop_mode == "Solid" ? "✔ " + root.i18n_backdrop_solid : root.i18n_backdrop_solid;
+                                primary: root.backdrop_mode == "Solid";
+                                clicked => { root.backdrop_mode = "Solid"; }
+                            }
+                        }
+                    }
+
+                    SettingItem {
+                        label: root.i18n_system_accent_label;
+                        description: root.i18n_system_accent_desc;
+                        CheckBox {
+                            checked: root.use_system_accent;
+                            toggled => { root.use_system_accent = self.checked; }
+                        }
+                    }
+
+                    SettingItem {
                         label: root.i18n_sidebar_width_label;
                         description: root.i18n_sidebar_width_desc;
                         HorizontalLayout {
                             spacing: 8px;
                             alignment: center;
-                            Text { text: "180px"; color: #94a3b8; font-size: 11px; vertical-alignment: center; }
+                            Text { text: "180px"; color: SettingsTheme.text_muted; font-size: 11px; vertical-alignment: center; }
                             Slider {
                                 width: 170px;
                                 minimum: 180;
@@ -623,19 +754,19 @@ export component SettingsWindow inherits Window {
                                 value: root.sidebar_width;
                                 changed(val) => { root.sidebar_width = round(val); }
                             }
-                            Text { text: "360px"; color: #94a3b8; font-size: 11px; vertical-alignment: center; }
+                            Text { text: "360px"; color: SettingsTheme.text_muted; font-size: 11px; vertical-alignment: center; }
                             Rectangle {
                                 width: 58px;
                                 height: 26px;
-                                background: #38bdf820;
+                                background: SettingsTheme.accent_soft;
                                 border-radius: 4px;
                                 border-width: 1px;
-                                border-color: #38bdf860;
+                                border-color: SettingsTheme.accent_border;
                                 HorizontalLayout {
                                     alignment: center;
                                     Text {
                                         text: root.sidebar_width + "px";
-                                        color: #38bdf8;
+                                        color: SettingsTheme.accent;
                                         font-size: 11px;
                                         font-weight: 700;
                                         vertical-alignment: center;
@@ -769,7 +900,7 @@ export component SettingsWindow inherits Window {
                                 HorizontalLayout {
                                     spacing: 6px;
                                     alignment: center;
-                                    Text { text: "40°C"; color: #94a3b8; font-size: 11px; vertical-alignment: center; }
+                                    Text { text: "40°C"; color: SettingsTheme.text_muted; font-size: 11px; vertical-alignment: center; }
                                     Slider {
                                         width: 130px;
                                         minimum: 40;
@@ -777,19 +908,19 @@ export component SettingsWindow inherits Window {
                                         value: root.cpu_alert_temp;
                                         changed(val) => { root.cpu_alert_temp = round(val); }
                                     }
-                                    Text { text: "110°C"; color: #94a3b8; font-size: 11px; vertical-alignment: center; }
+                                    Text { text: "110°C"; color: SettingsTheme.text_muted; font-size: 11px; vertical-alignment: center; }
                                     Rectangle {
                                         width: 48px;
                                         height: 26px;
-                                        background: #ef444420;
+                                        background: SettingsTheme.alert_bg;
                                         border-radius: 4px;
                                         border-width: 1px;
-                                        border-color: #ef444460;
+                                        border-color: SettingsTheme.alert_border;
                                         HorizontalLayout {
                                             alignment: center;
                                             Text {
                                                 text: root.cpu_alert_temp + "°C";
-                                                color: #fca5a5;
+                                                color: SettingsTheme.alert_text;
                                                 font-size: 11px;
                                                 font-weight: 700;
                                                 vertical-alignment: center;
@@ -856,7 +987,7 @@ export component SettingsWindow inherits Window {
                                 HorizontalLayout {
                                     spacing: 6px;
                                     alignment: center;
-                                    Text { text: "40°C"; color: #94a3b8; font-size: 11px; vertical-alignment: center; }
+                                    Text { text: "40°C"; color: SettingsTheme.text_muted; font-size: 11px; vertical-alignment: center; }
                                     Slider {
                                         width: 130px;
                                         minimum: 40;
@@ -864,19 +995,19 @@ export component SettingsWindow inherits Window {
                                         value: root.gpu_alert_temp;
                                         changed(val) => { root.gpu_alert_temp = round(val); }
                                     }
-                                    Text { text: "110°C"; color: #94a3b8; font-size: 11px; vertical-alignment: center; }
+                                    Text { text: "110°C"; color: SettingsTheme.text_muted; font-size: 11px; vertical-alignment: center; }
                                     Rectangle {
                                         width: 48px;
                                         height: 26px;
-                                        background: #ef444420;
+                                        background: SettingsTheme.alert_bg;
                                         border-radius: 4px;
                                         border-width: 1px;
-                                        border-color: #ef444460;
+                                        border-color: SettingsTheme.alert_border;
                                         HorizontalLayout {
                                             alignment: center;
                                             Text {
                                                 text: root.gpu_alert_temp + "°C";
-                                                color: #fca5a5;
+                                                color: SettingsTheme.alert_text;
                                                 font-size: 11px;
                                                 font-weight: 700;
                                                 vertical-alignment: center;
@@ -960,17 +1091,17 @@ export component SettingsWindow inherits Window {
                             alignment: center;
                             spacing: 8px;
                             Rectangle {
-                                background: #ffffff10;
+                                background: SettingsTheme.subtle_bg;
                                 border-radius: 4px;
                                 border-width: 1px;
-                                border-color: #38bdf840;
+                                border-color: SettingsTheme.accent_border;
                                 height: 30px;
                                 HorizontalLayout {
                                     padding-left: 12px;
                                     padding-right: 12px;
                                     Text {
                                         text: root.hotkey_toggle;
-                                        color: #38bdf8;
+                                        color: SettingsTheme.accent;
                                         font-size: 12px;
                                         font-weight: 700;
                                         vertical-alignment: center;
@@ -987,10 +1118,10 @@ export component SettingsWindow inherits Window {
                             alignment: center;
                             spacing: 8px;
                             Rectangle {
-                                background: #ffffff10;
+                                background: SettingsTheme.subtle_bg;
                                 border-radius: 4px;
                                 border-width: 1px;
-                                border-color: #a855f740;
+                                border-color: #a855f760;
                                 height: 30px;
                                 HorizontalLayout {
                                     padding-left: 12px;
@@ -1014,10 +1145,10 @@ export component SettingsWindow inherits Window {
                             alignment: center;
                             spacing: 8px;
                             Rectangle {
-                                background: #ffffff10;
+                                background: SettingsTheme.subtle_bg;
                                 border-radius: 4px;
                                 border-width: 1px;
-                                border-color: #10b98140;
+                                border-color: #10b98160;
                                 height: 30px;
                                 HorizontalLayout {
                                     padding-left: 12px;
@@ -1041,10 +1172,10 @@ export component SettingsWindow inherits Window {
                             alignment: center;
                             spacing: 8px;
                             Rectangle {
-                                background: #ffffff10;
+                                background: SettingsTheme.subtle_bg;
                                 border-radius: 4px;
                                 border-width: 1px;
-                                border-color: #f59e0b40;
+                                border-color: #f59e0b60;
                                 height: 30px;
                                 HorizontalLayout {
                                     padding-left: 12px;
@@ -1066,7 +1197,7 @@ export component SettingsWindow inherits Window {
 
         Rectangle {
             height: 1px;
-            background: #ffffff15;
+            background: SettingsTheme.card_border;
         }
 
         // Bottom Action Bar (1:1 com SidebarDiagnostics: Cancelar, Aplicar, Salvar)

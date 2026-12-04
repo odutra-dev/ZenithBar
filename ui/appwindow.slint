@@ -1,6 +1,6 @@
-import { Button, VerticalBox, HorizontalBox, ScrollView } from "std-widgets.slint";
-import { SettingsWindow } from "settingswindow.slint";
-export { SettingsWindow }
+import { Button, VerticalBox, HorizontalBox, ScrollView, Palette } from "std-widgets.slint";
+import { SettingsWindow, SettingsTheme } from "settingswindow.slint";
+export { SettingsWindow, SettingsTheme }
 
 export struct DiskInfo {
     name: string,
@@ -15,8 +15,9 @@ export struct DiskInfo {
 component Sparkline inherits Rectangle {
     in property <[float]> values: [0.1, 0.2, 0.15, 0.4, 0.6, 0.35, 0.5, 0.7, 0.65, 0.8];
     in property <color> line_color: #38bdf8;
+    in property <color> track_bg: #00000030;
     height: 36px;
-    background: #00000030;
+    background: root.track_bg;
     border-radius: 6px;
     clip: true;
 
@@ -41,8 +42,9 @@ component Sparkline inherits Rectangle {
 component ProgressBar inherits Rectangle {
     in property <float> progress: 0.5; // 0.0 to 1.0
     in property <color> bar_color: #38bdf8;
+    in property <color> track_bg: #ffffff15;
     height: 6px;
-    background: #ffffff15;
+    background: root.track_bg;
     border-radius: 3px;
     clip: true;
 
@@ -61,8 +63,11 @@ component EditableLabel inherits Rectangle {
     in property <length> font_size: 10px;
     in property <int> font_weight: 400;
     in property <color> text_color: #94a3b8;
+    in property <color> hover_text_color: #f8fafc;
     in property <color> accent_color: #38bdf8;
     in property <color> idle_bg: transparent;
+    in property <color> hover_bg: #ffffff12;
+    in property <color> edit_bg: #0f172a;
     in property <bool> align_right: false;
     in property <bool> multiline: true;
     callback committed(string);
@@ -73,7 +78,7 @@ component EditableLabel inherits Rectangle {
     vertical-stretch: 0;
     height: root.editing ? max(22px, edit_row.preferred-height) : max(18px, display_row.preferred-height);
     border-radius: 4px;
-    background: root.editing ? #0f172a : (ta.has-hover ? #ffffff12 : root.idle_bg);
+    background: root.editing ? root.edit_bg : (ta.has-hover ? root.hover_bg : root.idle_bg);
     border-width: root.editing ? 1px : 0px;
     border-color: root.editing ? root.accent_color : transparent;
 
@@ -102,7 +107,7 @@ component EditableLabel inherits Rectangle {
             text: root.text;
             font-size: root.font_size;
             font-weight: root.font_weight;
-            color: ta.has-hover ? #f8fafc : root.text_color;
+            color: ta.has-hover ? root.hover_text_color : root.text_color;
             horizontal-alignment: root.align_right ? right : left;
             wrap: root.multiline ? word-wrap : no-wrap;
             overflow: root.multiline ? clip : elide;
@@ -134,7 +139,7 @@ component EditableLabel inherits Rectangle {
             text <=> root.draft_text;
             font-size: root.font_size;
             font-weight: root.font_weight;
-            color: #f8fafc;
+            color: root.hover_text_color;
             single-line: true;
             min-width: 0px;
             horizontal-stretch: 1;
@@ -201,13 +206,19 @@ component MetricSection inherits Rectangle {
     in property <color> accent_color: #38bdf8;
     in property <bool> alert_active: false;
     in property <string> badge: "";
+    in property <color> card_bg: #181920ee;
+    in property <color> card_border: #ffffff12;
+    in property <color> text_primary: #f1f5f9;
+    in property <color> alert_bg: #2a1015ee;
+    in property <color> alert_border: #ef444480;
+    in property <color> alert_text: #fca5a5;
     callback toggle_collapse();
 
     vertical-stretch: 0;
-    background: root.alert_active ? #2a1015ee : #181920ee;
+    background: root.alert_active ? root.alert_bg : root.card_bg;
     border-radius: 8px;
     border-width: 1px;
-    border-color: root.alert_active ? #ef444480 : #ffffff12;
+    border-color: root.alert_active ? root.alert_border : root.card_border;
 
     VerticalLayout {
         padding: 8px;
@@ -233,7 +244,7 @@ component MetricSection inherits Rectangle {
                     text: root.title;
                     font-size: 11px;
                     font-weight: 700;
-                    color: root.alert_active ? #fca5a5 : #f1f5f9;
+                    color: root.alert_active ? root.alert_text : root.text_primary;
                     letter-spacing: 0.5px;
                     vertical-alignment: center;
                     wrap: word-wrap;
@@ -262,8 +273,32 @@ export component AppWindow inherits Window {
     width: root.sidebar_width_px * 1px;
     height: root.sidebar_height_px * 1px;
     no-frame: true;
-    background: Colors.rgb(15, 16, 21).with-alpha(root.bg_opacity_val);
+    background: root.theme_window_bg;
     default-font-family: "Segoe UI Variable Display, Segoe UI, sans-serif";
+
+    in-out property <bool> theme_is_dark: true;
+    in-out property <color> theme_window_bg: #0f1015f5;
+    in-out property <color> theme_header_bg: #14151edd;
+    in-out property <color> theme_card_bg: #181920e8;
+    in-out property <color> theme_card_border: #ffffff14;
+    in-out property <color> theme_subtle_bg: #ffffff10;
+    in-out property <color> theme_track_bg: #ffffff18;
+    in-out property <color> theme_input_bg: #0f172a;
+    in-out property <color> theme_text_primary: #f1f5f9;
+    in-out property <color> theme_text_secondary: #cbd5e1;
+    in-out property <color> theme_text_muted: #94a3b8;
+    in-out property <color> theme_accent: #38bdf8;
+    in-out property <color> theme_alert_bg: #2a1015ee;
+    in-out property <color> theme_alert_border: #ef444480;
+    in-out property <color> theme_alert_text: #fca5a5;
+
+    init => {
+        Palette.color-scheme = root.theme_is_dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    changed theme_is_dark => {
+        Palette.color-scheme = root.theme_is_dark ? ColorScheme.dark : ColorScheme.light;
+    }
 
     // Callbacks to Rust
     callback request_toggle_dock();
@@ -378,10 +413,10 @@ export component AppWindow inherits Window {
 
         // Top System Bar
         Rectangle {
-            background: #14151edd;
+            background: root.theme_header_bg;
             border-radius: 8px;
             border-width: 1px;
-            border-color: #ffffff10;
+            border-color: root.theme_card_border;
             min-height: 60px;
 
             HorizontalLayout {
@@ -402,7 +437,7 @@ export component AppWindow inherits Window {
                             text: root.time_str;
                             font-size: root.sidebar_width_px < 220 ? 15px : 18px;
                             font-weight: 800;
-                            color: #ffffff;
+                            color: root.theme_text_primary;
                             horizontal-stretch: 0;
                             vertical-alignment: center;
                         }
@@ -415,8 +450,11 @@ export component AppWindow inherits Window {
                                 text: root.hostname;
                                 font_size: root.sidebar_width_px < 220 ? 8.5px : 9.5px;
                                 font_weight: 600;
-                                text_color: #38bdf8;
-                                accent_color: #38bdf8;
+                                text_color: root.theme_accent;
+                                hover_text_color: root.theme_text_primary;
+                                accent_color: root.theme_accent;
+                                hover_bg: root.theme_subtle_bg;
+                                edit_bg: root.theme_input_bg;
                                 multiline: false;
                                 horizontal-stretch: 1;
                                 committed(val) => { root.request_set_custom_hostname(val); }
@@ -429,13 +467,13 @@ export component AppWindow inherits Window {
                         Text {
                             text: root.date_str;
                             font-size: root.sidebar_width_px < 220 ? 8.5px : 9px;
-                            color: #94a3b8;
+                            color: root.theme_text_muted;
                             overflow: elide;
                         }
                         Text {
                             text: "• " + root.uptime_str;
                             font-size: root.sidebar_width_px < 220 ? 8.5px : 9px;
-                            color: #64748b;
+                            color: root.theme_text_muted;
                             overflow: elide;
                         }
                     }
@@ -450,17 +488,18 @@ export component AppWindow inherits Window {
                     Rectangle {
                         width: 22px;
                         height: 22px;
-                        background: #ffffff10;
+                        background: touch_settings.has-hover ? root.theme_track_bg : root.theme_subtle_bg;
                         border-radius: 4px;
                         Image {
                             source: @image-url("../assets/icons/settings.svg");
                             width: 12px;
                             height: 12px;
-                            colorize: #cbd5e1;
+                            colorize: touch_settings.has-hover ? root.theme_text_primary : root.theme_text_secondary;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
-                        TouchArea {
+                        touch_settings := TouchArea {
+                            mouse-cursor: pointer;
                             clicked => { root.request_open_settings(); }
                         }
                     }
@@ -469,14 +508,14 @@ export component AppWindow inherits Window {
                     Rectangle {
                         width: 22px;
                         height: 22px;
-                        background: touch_dock.has-hover ? #ffffff25 : #ffffff10;
+                        background: touch_dock.has-hover ? root.theme_track_bg : root.theme_subtle_bg;
                         border-radius: 4px;
                         animate background { duration: 120ms; }
                         Image {
                             source: @image-url("../assets/icons/dock.svg");
                             width: 12px;
                             height: 12px;
-                            colorize: touch_dock.has-hover ? #ffffff : #cbd5e1;
+                            colorize: touch_dock.has-hover ? root.theme_text_primary : root.theme_text_secondary;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             animate colorize { duration: 120ms; }
@@ -491,14 +530,14 @@ export component AppWindow inherits Window {
                     Rectangle {
                         width: 22px;
                         height: 22px;
-                        background: touch_hdr_hide.has-hover ? #ef444430 : #ffffff10;
+                        background: touch_hdr_hide.has-hover ? #ef444430 : root.theme_subtle_bg;
                         border-radius: 4px;
                         animate background { duration: 120ms; }
                         Image {
                             source: @image-url("../assets/icons/close.svg");
                             width: 10px;
                             height: 10px;
-                            colorize: touch_hdr_hide.has-hover ? #ef4444 : #cbd5e1;
+                            colorize: touch_hdr_hide.has-hover ? #ef4444 : root.theme_text_secondary;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             animate colorize { duration: 120ms; }
@@ -529,23 +568,33 @@ export component AppWindow inherits Window {
                 if mod_id == "cpu" : MetricSection {
                     title: root.i18n_cpu_title;
                     icon_source: @image-url("../assets/icons/cpu.svg");
-                    accent_color: #38bdf8;
+                    accent_color: root.theme_accent;
+                    card_bg: root.theme_card_bg;
+                    card_border: root.theme_card_border;
+                    text_primary: root.theme_text_primary;
+                    alert_bg: root.theme_alert_bg;
+                    alert_border: root.theme_alert_border;
+                    alert_text: root.theme_alert_text;
                     alert_active: root.alert_blink_enabled && (root.cpu_usage > 0.85 || (root.cpu_temp_val > 0.0 && root.cpu_temp_val >= root.cpu_alert_temp));
 
                     EditableLabel {
                         text: root.cpu_name;
                         font_size: 10px;
                         font_weight: 600;
-                        text_color: #cbd5e1;
-                        accent_color: #38bdf8;
-                        idle_bg: #ffffff08;
+                        text_color: root.theme_text_secondary;
+                        hover_text_color: root.theme_text_primary;
+                        accent_color: root.theme_accent;
+                        idle_bg: root.theme_subtle_bg;
+                        hover_bg: root.theme_track_bg;
+                        edit_bg: root.theme_input_bg;
                         align_right: root.text_align_right;
                         committed(val) => { root.request_set_custom_cpu_name(val); }
                     }
 
                     ProgressBar {
                         progress: root.cpu_usage;
-                        bar_color: (root.alert_blink_enabled && root.cpu_usage > 0.85) ? #ef4444 : #38bdf8;
+                        track_bg: root.theme_track_bg;
+                        bar_color: (root.alert_blink_enabled && root.cpu_usage > 0.85) ? #ef4444 : root.theme_accent;
                     }
 
                     VerticalLayout {
@@ -556,13 +605,13 @@ export component AppWindow inherits Window {
                                 text: "CPU:";
                                 font-size: 10px;
                                 font-weight: 700;
-                                color: #cbd5e1;
+                                color: root.theme_text_secondary;
                             }
                             Text {
                                 text: root.cpu_temp_str;
                                 font-size: 10px;
                                 font-weight: 700;
-                                color: (root.alert_blink_enabled && root.cpu_temp_val > 0.0 && root.cpu_temp_val >= root.cpu_alert_temp) ? #ef4444 : #f1f5f9;
+                                color: (root.alert_blink_enabled && root.cpu_temp_val > 0.0 && root.cpu_temp_val >= root.cpu_alert_temp) ? #ef4444 : root.theme_text_primary;
                             }
                         }
                         HorizontalLayout {
@@ -571,7 +620,7 @@ export component AppWindow inherits Window {
                             Text {
                                 text: root.cpu_clock_str;
                                 font-size: 9.5px;
-                                color: #cbd5e1;
+                                color: root.theme_text_secondary;
                                 horizontal-alignment: root.text_align_right ? right : left;
                                 horizontal-stretch: 1;
                             }
@@ -582,7 +631,7 @@ export component AppWindow inherits Window {
                             Text {
                                 text: root.i18n_usage + ": " + root.cpu_usage_str;
                                 font-size: 9.5px;
-                                color: #cbd5e1;
+                                color: root.theme_text_secondary;
                                 horizontal-alignment: root.text_align_right ? right : left;
                                 horizontal-stretch: 1;
                             }
@@ -595,11 +644,11 @@ export component AppWindow inherits Window {
                         Text {
                             text: root.i18n_usage_per_core;
                             font-size: 9px;
-                            color: #64748b;
+                            color: root.theme_text_muted;
                         }
                         Rectangle {
                             height: 24px;
-                            background: #00000020;
+                            background: root.theme_subtle_bg;
                             border-radius: 4px;
                             HorizontalLayout {
                                 padding: 2px;
@@ -607,14 +656,14 @@ export component AppWindow inherits Window {
                                 for core_load in root.cpu_core_loads : Rectangle {
                                     horizontal-stretch: 1;
                                     vertical-stretch: 1;
-                                    background: #ffffff0a;
+                                    background: root.theme_subtle_bg;
                                     border-radius: 2px;
                                     clip: true;
                                     VerticalLayout {
                                         alignment: end;
                                         Rectangle {
                                             height: max(2px, core_load * 20px);
-                                            background: core_load > 0.85 ? #ef4444 : (core_load > 0.5 ? #f59e0b : #38bdf8);
+                                            background: core_load > 0.85 ? #ef4444 : (core_load > 0.5 ? #f59e0b : root.theme_accent);
                                             border-radius: 1px;
                                         }
                                     }
@@ -625,7 +674,8 @@ export component AppWindow inherits Window {
 
                     if root.show_sparklines : Sparkline {
                         values: root.cpu_history;
-                        line_color: root.cpu_usage > 0.85 ? #ef4444 : #38bdf8;
+                        track_bg: root.theme_subtle_bg;
+                        line_color: root.cpu_usage > 0.85 ? #ef4444 : root.theme_accent;
                     }
                 }
 
@@ -634,11 +684,18 @@ export component AppWindow inherits Window {
                     title: root.i18n_ram_title;
                     icon_source: @image-url("../assets/icons/ram.svg");
                     accent_color: #a855f7;
+                    card_bg: root.theme_card_bg;
+                    card_border: root.theme_card_border;
+                    text_primary: root.theme_text_primary;
+                    alert_bg: root.theme_alert_bg;
+                    alert_border: root.theme_alert_border;
+                    alert_text: root.theme_alert_text;
                     alert_active: root.alert_blink_enabled && root.ram_percent > 0.90;
                     badge: root.ram_percent_str;
 
                     ProgressBar {
                         progress: root.ram_percent;
+                        track_bg: root.theme_track_bg;
                         bar_color: (root.alert_blink_enabled && root.ram_percent > 0.90) ? #ef4444 : #a855f7;
                     }
 
@@ -647,20 +704,21 @@ export component AppWindow inherits Window {
                         Text {
                             text: root.ram_usage_str;
                             font-size: 9.5px;
-                            color: #cbd5e1;
+                            color: root.theme_text_secondary;
                             overflow: elide;
                             horizontal-stretch: 1;
                         }
                         if root.sidebar_width_px >= 220 : Text {
                             text: root.ram_available_str;
                             font-size: 9.5px;
-                            color: #94a3b8;
+                            color: root.theme_text_muted;
                             overflow: elide;
                         }
                     }
 
                     if root.show_sparklines : Sparkline {
                         values: root.ram_history;
+                        track_bg: root.theme_subtle_bg;
                         line_color: root.ram_percent > 0.90 ? #ef4444 : #a855f7;
                     }
                 }
@@ -670,21 +728,31 @@ export component AppWindow inherits Window {
                     title: root.i18n_gpu_title;
                     icon_source: @image-url("../assets/icons/gpu.svg");
                     accent_color: #10b981;
+                    card_bg: root.theme_card_bg;
+                    card_border: root.theme_card_border;
+                    text_primary: root.theme_text_primary;
+                    alert_bg: root.theme_alert_bg;
+                    alert_border: root.theme_alert_border;
+                    alert_text: root.theme_alert_text;
                     alert_active: root.alert_blink_enabled && (root.gpu_usage > 0.85 || (root.gpu_temp_val > 0.0 && root.gpu_temp_val >= root.gpu_alert_temp));
 
                     EditableLabel {
                         text: root.gpu_name;
                         font_size: 10px;
                         font_weight: 600;
-                        text_color: #cbd5e1;
+                        text_color: root.theme_text_secondary;
+                        hover_text_color: root.theme_text_primary;
                         accent_color: #10b981;
-                        idle_bg: #ffffff08;
+                        idle_bg: root.theme_subtle_bg;
+                        hover_bg: root.theme_track_bg;
+                        edit_bg: root.theme_input_bg;
                         align_right: root.text_align_right;
                         committed(val) => { root.request_set_custom_gpu_name(val); }
                     }
 
                     ProgressBar {
                         progress: root.gpu_usage;
+                        track_bg: root.theme_track_bg;
                         bar_color: (root.alert_blink_enabled && root.gpu_usage > 0.85) ? #ef4444 : #10b981;
                     }
 
@@ -696,13 +764,13 @@ export component AppWindow inherits Window {
                                 text: "GPU:";
                                 font-size: 10px;
                                 font-weight: 700;
-                                color: #cbd5e1;
+                                color: root.theme_text_secondary;
                             }
                             Text {
                                 text: root.gpu_temp_str;
                                 font-size: 10px;
                                 font-weight: 700;
-                                color: (root.alert_blink_enabled && root.gpu_temp_val > 0.0 && root.gpu_temp_val >= root.gpu_alert_temp) ? #ef4444 : #f1f5f9;
+                                color: (root.alert_blink_enabled && root.gpu_temp_val > 0.0 && root.gpu_temp_val >= root.gpu_alert_temp) ? #ef4444 : root.theme_text_primary;
                             }
                         }
                         HorizontalLayout {
@@ -711,7 +779,7 @@ export component AppWindow inherits Window {
                             Text {
                                 text: root.gpu_clock_str;
                                 font-size: 9.5px;
-                                color: #cbd5e1;
+                                color: root.theme_text_secondary;
                                 horizontal-alignment: root.text_align_right ? right : left;
                                 horizontal-stretch: 1;
                             }
@@ -722,7 +790,7 @@ export component AppWindow inherits Window {
                             Text {
                                 text: root.i18n_usage + ": " + root.gpu_usage_str;
                                 font-size: 9.5px;
-                                color: #cbd5e1;
+                                color: root.theme_text_secondary;
                                 horizontal-alignment: root.text_align_right ? right : left;
                                 horizontal-stretch: 1;
                             }
@@ -733,7 +801,7 @@ export component AppWindow inherits Window {
                             Text {
                                 text: "VRAM: " + root.gpu_vram_pct_str;
                                 font-size: 9.5px;
-                                color: #cbd5e1;
+                                color: root.theme_text_secondary;
                                 horizontal-alignment: root.text_align_right ? right : left;
                                 horizontal-stretch: 1;
                             }
@@ -744,7 +812,7 @@ export component AppWindow inherits Window {
                             Text {
                                 text: root.i18n_fan + ": " + root.gpu_fan_pct_str;
                                 font-size: 9.5px;
-                                color: #94a3b8;
+                                color: root.theme_text_muted;
                                 horizontal-alignment: root.text_align_right ? right : left;
                                 horizontal-stretch: 1;
                             }
@@ -753,6 +821,7 @@ export component AppWindow inherits Window {
 
                     if root.show_sparklines : Sparkline {
                         values: root.gpu_history;
+                        track_bg: root.theme_subtle_bg;
                         line_color: root.gpu_usage > 0.85 ? #ef4444 : #10b981;
                     }
                 }
@@ -762,12 +831,19 @@ export component AppWindow inherits Window {
                     title: root.i18n_disks_title;
                     icon_source: @image-url("../assets/icons/disk.svg");
                     accent_color: #f59e0b;
+                    card_bg: root.theme_card_bg;
+                    card_border: root.theme_card_border;
+                    text_primary: root.theme_text_primary;
+                    alert_bg: root.theme_alert_bg;
+                    alert_border: root.theme_alert_border;
+                    alert_text: root.theme_alert_text;
                     badge: root.disk_primary_name;
 
                     if !root.show_all_disks : VerticalLayout {
                         spacing: 5px;
                         ProgressBar {
                             progress: root.disk_primary_percent;
+                            track_bg: root.theme_track_bg;
                             bar_color: root.disk_primary_percent > 0.90 ? #ef4444 : #f59e0b;
                         }
 
@@ -776,7 +852,7 @@ export component AppWindow inherits Window {
                             Text {
                                 text: root.disk_primary_usage;
                                 font-size: 10px;
-                                color: #cbd5e1;
+                                color: root.theme_text_secondary;
                                 overflow: elide;
                             }
                         }
@@ -786,13 +862,13 @@ export component AppWindow inherits Window {
                             Text {
                                 text: "↓ R: " + root.disk_read_str;
                                 font-size: 10px;
-                                color: #34d399;
+                                color: root.theme_is_dark ? #34d399 : #059669;
                                 overflow: elide;
                             }
                             Text {
                                 text: "↑ W: " + root.disk_write_str;
                                 font-size: 10px;
-                                color: #f87171;
+                                color: root.theme_is_dark ? #f87171 : #dc2626;
                                 overflow: elide;
                             }
                         }
@@ -808,19 +884,20 @@ export component AppWindow inherits Window {
                                     text: disk.name != "" ? disk.mount + " " + disk.name : disk.mount;
                                     font-size: 9.5px;
                                     font-weight: 600;
-                                    color: #f1f5f9;
+                                    color: root.theme_text_primary;
                                     wrap: word-wrap;
                                     horizontal-stretch: 1;
                                 }
                                 Text {
                                     text: disk.used_gb + " / " + disk.total_gb;
                                     font-size: 9px;
-                                    color: #94a3b8;
+                                    color: root.theme_text_muted;
                                     overflow: elide;
                                 }
                             }
                             ProgressBar {
                                 progress: disk.percent;
+                                track_bg: root.theme_track_bg;
                                 bar_color: disk.percent > 0.90 ? #ef4444 : #f59e0b;
                             }
                             HorizontalLayout {
@@ -828,13 +905,13 @@ export component AppWindow inherits Window {
                                 Text {
                                     text: "↓ " + disk.read_speed;
                                     font-size: 9px;
-                                    color: #34d399;
+                                    color: root.theme_is_dark ? #34d399 : #059669;
                                     overflow: elide;
                                 }
                                 Text {
                                     text: "↑ " + disk.write_speed;
                                     font-size: 9px;
-                                    color: #f87171;
+                                    color: root.theme_is_dark ? #f87171 : #dc2626;
                                     overflow: elide;
                                 }
                             }
@@ -847,15 +924,24 @@ export component AppWindow inherits Window {
                     title: root.i18n_network_title;
                     icon_source: @image-url("../assets/icons/network.svg");
                     accent_color: #f43f5e;
+                    card_bg: root.theme_card_bg;
+                    card_border: root.theme_card_border;
+                    text_primary: root.theme_text_primary;
+                    alert_bg: root.theme_alert_bg;
+                    alert_border: root.theme_alert_border;
+                    alert_text: root.theme_alert_text;
                     badge: root.net_download_str;
 
                     EditableLabel {
                         text: root.net_adapter_name;
                         font_size: 10px;
                         font_weight: 600;
-                        text_color: #cbd5e1;
+                        text_color: root.theme_text_secondary;
+                        hover_text_color: root.theme_text_primary;
                         accent_color: #f43f5e;
-                        idle_bg: #ffffff08;
+                        idle_bg: root.theme_subtle_bg;
+                        hover_bg: root.theme_track_bg;
+                        edit_bg: root.theme_input_bg;
                         align_right: root.text_align_right;
                         committed(val) => { root.request_set_custom_net_name(val); }
                     }
@@ -866,14 +952,14 @@ export component AppWindow inherits Window {
                             text: "↓ " + root.net_download_str;
                             font-size: 11px;
                             font-weight: 600;
-                            color: #38bdf8;
+                            color: root.theme_accent;
                             overflow: elide;
                         }
                         Text {
                             text: "↑ " + root.net_upload_str;
                             font-size: 11px;
                             font-weight: 600;
-                            color: #fb7185;
+                            color: root.theme_is_dark ? #fb7185 : #e11d48;
                             overflow: elide;
                         }
                     }
@@ -883,20 +969,21 @@ export component AppWindow inherits Window {
                         Text {
                             text: root.sidebar_width_px < 220 ? root.net_ip_str : root.i18n_local_ip + ": " + root.net_ip_str;
                             font-size: 9px;
-                            color: #64748b;
+                            color: root.theme_text_muted;
                             overflow: elide;
                             horizontal-stretch: 1;
                         }
                         if root.sidebar_width_px >= 220 : Text {
                             text: root.i18n_wan_ip + ": " + root.net_ext_ip_str;
                             font-size: 9px;
-                            color: #38bdf8;
+                            color: root.theme_accent;
                             overflow: elide;
                         }
                     }
 
                     if root.show_sparklines : Sparkline {
                         values: root.net_history;
+                        track_bg: root.theme_subtle_bg;
                         line_color: #f43f5e;
                     }
                 }
@@ -906,10 +993,10 @@ export component AppWindow inherits Window {
 
         // Bottom Footer Bar
         Rectangle {
-            background: #14151edd;
+            background: root.theme_header_bg;
             border-radius: 8px;
             border-width: 1px;
-            border-color: #ffffff10;
+            border-color: root.theme_card_border;
             height: 32px;
 
             HorizontalLayout {
@@ -936,7 +1023,7 @@ export component AppWindow inherits Window {
                     Text {
                         text: root.i18n_hotkey_hint;
                         font-size: 8px;
-                        color: #64748b;
+                        color: root.theme_text_muted;
                         vertical-alignment: center;
                         overflow: elide;
                         horizontal-stretch: 1;
@@ -951,14 +1038,14 @@ export component AppWindow inherits Window {
                     Rectangle {
                         width: 20px;
                         height: 20px;
-                        background: touch_hide.has-hover ? #ef444430 : #ffffff0a;
+                        background: touch_hide.has-hover ? #ef444430 : root.theme_subtle_bg;
                         border-radius: 4px;
                         animate background { duration: 120ms; }
                         Image {
                             source: @image-url("../assets/icons/close.svg");
                             width: 10px;
                             height: 10px;
-                            colorize: touch_hide.has-hover ? #ef4444 : #94a3b8;
+                            colorize: touch_hide.has-hover ? #ef4444 : root.theme_text_muted;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             animate colorize { duration: 120ms; }

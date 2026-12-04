@@ -7,6 +7,7 @@ mod i18n;
 mod monitor;
 mod single_instance;
 mod telemetry;
+mod theme;
 mod tray;
 mod updater;
 
@@ -135,7 +136,16 @@ fn configure_linux_display_backend() {
     }
 }
 
-fn appbar_hide(ui: &AppWindow, ab: &mut Option<AppBarManager>, is_vis: &RefCell<bool>) {
+fn should_pause_telemetry(is_visible: bool, fullscreen_covered: bool) -> bool {
+    !is_visible || fullscreen_covered
+}
+
+fn appbar_hide(
+    ui: &AppWindow,
+    ab: &mut Option<AppBarManager>,
+    is_vis: &RefCell<bool>,
+    ctrl_tx: &std::sync::mpsc::Sender<TelemetryControl>,
+) {
     if let Some(ab_mgr) = ab.as_mut() {
         ab_mgr.unregister();
         ab_mgr.hide_window();
@@ -143,10 +153,16 @@ fn appbar_hide(ui: &AppWindow, ab: &mut Option<AppBarManager>, is_vis: &RefCell<
         let _ = ui.hide();
     }
     *is_vis.borrow_mut() = false;
+    let _ = ctrl_tx.send(TelemetryControl::SetPaused(true));
     log_msg("Barra ocultada para a bandeja (AppBar liberado).");
 }
 
-fn appbar_show(ui: &AppWindow, ab: &mut Option<AppBarManager>, is_vis: &RefCell<bool>) {
+fn appbar_show(
+    ui: &AppWindow,
+    ab: &mut Option<AppBarManager>,
+    is_vis: &RefCell<bool>,
+    ctrl_tx: &std::sync::mpsc::Sender<TelemetryControl>,
+) {
     if let Some(ab_mgr) = ab.as_mut() {
         ab_mgr.show_window();
         ab_mgr.register();
@@ -154,7 +170,77 @@ fn appbar_show(ui: &AppWindow, ab: &mut Option<AppBarManager>, is_vis: &RefCell<
         let _ = ui.show();
     }
     *is_vis.borrow_mut() = true;
+    let _ = ctrl_tx.send(TelemetryControl::SetPaused(false));
     log_msg("Barra reexibida na tela (AppBar registrado).");
+}
+
+fn relaunch_self_and_quit(ab: &mut Option<AppBarManager>) {
+    if let Some(ab_mgr) = ab.as_mut() {
+        ab_mgr.unregister();
+    }
+    match std::env::current_exe() {
+        Ok(exe) => {
+            if let Err(e) = std::process::Command::new(&exe).arg("--restarted").spawn() {
+                log_msg(&format!("[Renderer] Falha ao reiniciar processo: {}", e));
+                return;
+            }
+            log_msg("[Renderer] Reiniciando ZenithBar para aplicar o novo renderizador...");
+            let _ = slint::quit_event_loop();
+        }
+        Err(e) => {
+            log_msg(&format!("[Renderer] Não foi possível localizar o executável atual: {}", e));
+        }
+    }
+}
+
+fn apply_theme_to_app(ui: &AppWindow, cfg: &AppConfig, hwnd_raw: isize) {
+    let mode = theme::ThemeMode::from_str_lossy(&cfg.theme_mode);
+    let backdrop = theme::BackdropMode::from_str_lossy(&cfg.backdrop_mode);
+    let p = theme::build_palette(mode, backdrop, cfg.bg_opacity, cfg.use_system_accent);
+
+    ui.set_theme_is_dark(p.is_dark);
+    ui.set_theme_window_bg(p.window_bg);
+    ui.set_theme_header_bg(p.header_bg);
+    ui.set_theme_card_bg(p.card_bg);
+    ui.set_theme_card_border(p.card_border);
+    ui.set_theme_subtle_bg(p.subtle_bg);
+    ui.set_theme_track_bg(p.track_bg);
+    ui.set_theme_input_bg(p.input_bg);
+    ui.set_theme_text_primary(p.text_primary);
+    ui.set_theme_text_secondary(p.text_secondary);
+    ui.set_theme_text_muted(p.text_muted);
+    ui.set_theme_accent(p.accent);
+    ui.set_theme_alert_bg(p.alert_bg);
+    ui.set_theme_alert_border(p.alert_border);
+    ui.set_theme_alert_text(p.alert_text);
+
+    if hwnd_raw != 0 {
+        dwm::win32::apply_fluent_effects(hwnd_raw, &cfg.backdrop_mode, p.is_dark, false);
+    }
+}
+
+fn apply_theme_to_settings(sw: &SettingsWindow, cfg: &AppConfig) {
+    let mode = theme::ThemeMode::from_str_lossy(&cfg.theme_mode);
+    let backdrop = theme::BackdropMode::from_str_lossy(&cfg.backdrop_mode);
+    let p = theme::build_palette(mode, backdrop, cfg.bg_opacity, cfg.use_system_accent);
+
+    sw.set_theme_is_dark(p.is_dark);
+    let st = sw.global::<SettingsTheme>();
+    st.set_is_dark(p.is_dark);
+    st.set_window_bg(p.settings_bg);
+    st.set_card_bg(p.card_bg);
+    st.set_card_border(p.card_border);
+    st.set_subtle_bg(p.subtle_bg);
+    st.set_track_bg(p.track_bg);
+    st.set_text_primary(p.text_primary);
+    st.set_text_secondary(p.text_secondary);
+    st.set_text_muted(p.text_muted);
+    st.set_accent(p.accent);
+    st.set_accent_soft(p.accent_soft);
+    st.set_accent_border(p.accent_border);
+    st.set_alert_bg(p.alert_bg);
+    st.set_alert_border(p.alert_border);
+    st.set_alert_text(p.alert_text);
 }
 
 fn apply_locale_to_app(ui: &AppWindow, s: &i18n::I18nStrings) {
@@ -216,7 +302,24 @@ fn apply_locale_to_settings(sw: &SettingsWindow, s: &i18n::I18nStrings) {
     sw.set_i18n_auto_update_label(s.auto_update_label.clone().into());
     sw.set_i18n_auto_update_desc(s.auto_update_desc.clone().into());
     sw.set_i18n_btn_check_update(s.btn_check_update.clone().into());
+    sw.set_i18n_renderer_label(s.renderer_label.clone().into());
+    sw.set_i18n_renderer_desc(s.renderer_desc.clone().into());
+    sw.set_i18n_renderer_auto(s.renderer_auto.clone().into());
+    sw.set_i18n_renderer_gpu(s.renderer_gpu.clone().into());
+    sw.set_i18n_renderer_software(s.renderer_software.clone().into());
 
+    sw.set_i18n_theme_label(s.theme_label.clone().into());
+    sw.set_i18n_theme_desc(s.theme_desc.clone().into());
+    sw.set_i18n_theme_auto(s.theme_auto.clone().into());
+    sw.set_i18n_theme_dark(s.theme_dark.clone().into());
+    sw.set_i18n_theme_light(s.theme_light.clone().into());
+    sw.set_i18n_backdrop_label(s.backdrop_label.clone().into());
+    sw.set_i18n_backdrop_desc(s.backdrop_desc.clone().into());
+    sw.set_i18n_backdrop_mica(s.backdrop_mica.clone().into());
+    sw.set_i18n_backdrop_acrylic(s.backdrop_acrylic.clone().into());
+    sw.set_i18n_backdrop_solid(s.backdrop_solid.clone().into());
+    sw.set_i18n_system_accent_label(s.system_accent_label.clone().into());
+    sw.set_i18n_system_accent_desc(s.system_accent_desc.clone().into());
     sw.set_i18n_sidebar_width_label(s.sidebar_width_label.clone().into());
     sw.set_i18n_sidebar_width_desc(s.sidebar_width_desc.clone().into());
     sw.set_i18n_bg_opacity_label(s.bg_opacity_label.clone().into());
@@ -335,7 +438,12 @@ fn populate_settings_ui(
     sw.set_click_through(cfg.click_through);
     sw.set_collapse_menu_bar(cfg.collapse_menu_bar);
     sw.set_auto_update(cfg.auto_update);
+    sw.set_renderer_mode(config::normalize_renderer_mode(&cfg.renderer_mode).into());
 
+    sw.set_theme_mode(config::normalize_theme_mode(&cfg.theme_mode).into());
+    sw.set_show_backdrop_setting(cfg!(target_os = "windows"));
+    sw.set_backdrop_mode(config::normalize_backdrop_mode(&cfg.backdrop_mode).into());
+    sw.set_use_system_accent(cfg.use_system_accent);
     sw.set_sidebar_width(cfg.sidebar_width as i32);
     sw.set_bg_opacity(cfg.bg_opacity);
     sw.set_text_align_right(cfg.text_align.eq_ignore_ascii_case("Right"));
@@ -373,6 +481,7 @@ fn populate_settings_ui(
 enum TelemetryControl {
     SetInterval(u64),
     ReloadSensors,
+    SetPaused(bool),
 }
 
 fn sync_monitor_height(ui: &AppWindow, monitors: &[monitor::MonitorDevice], screen_index: usize) {
@@ -415,6 +524,8 @@ fn apply_settings_to_app(
     let always_top_changed = cfg.always_top != sw.get_always_top();
     let click_through_changed = cfg.click_through != sw.get_click_through();
     let tray_changed = cfg.show_tray_icon != sw.get_show_tray_icon();
+    let next_renderer = config::normalize_renderer_mode(&sw.get_renderer_mode());
+    let renderer_changed = !cfg.renderer_mode.eq_ignore_ascii_case(&next_renderer);
 
     cfg.set_dock_right(sw.get_dock_right());
     cfg.screen_index = sel_idx;
@@ -431,7 +542,11 @@ fn apply_settings_to_app(
     cfg.click_through = sw.get_click_through();
     cfg.collapse_menu_bar = sw.get_collapse_menu_bar();
     cfg.auto_update = sw.get_auto_update();
+    cfg.renderer_mode = next_renderer;
 
+    cfg.theme_mode = config::normalize_theme_mode(&sw.get_theme_mode());
+    cfg.backdrop_mode = config::normalize_backdrop_mode(&sw.get_backdrop_mode());
+    cfg.use_system_accent = sw.get_use_system_accent();
     cfg.sidebar_width = sw.get_sidebar_width().clamp(180, 360) as u32;
     cfg.bg_opacity = sw.get_bg_opacity();
     cfg.text_align = if sw.get_text_align_right() { "Right".into() } else { "Left".into() };
@@ -486,6 +601,8 @@ fn apply_settings_to_app(
     ui.set_bg_opacity_val(cfg.bg_opacity);
     ui.set_alert_blink_enabled(cfg.alert_blink);
     ui.set_text_align_right(cfg.text_align.eq_ignore_ascii_case("Right"));
+    apply_theme_to_app(ui, cfg, hwnd_raw);
+    apply_theme_to_settings(sw, cfg);
     sync_visible_modules(models, cfg, ui.get_gpu_detected());
 
     sync_monitor_height(ui, monitors, cfg.screen_index);
@@ -531,6 +648,226 @@ fn apply_settings_to_app(
         if appbar_changed {
             ab_mgr.set_appbar_mode(cfg.use_app_bar);
         }
+    }
+
+    if renderer_changed {
+        relaunch_self_and_quit(ab);
+    }
+}
+
+#[derive(Clone)]
+struct SettingsOpenCtx {
+    settings_holder: Rc<RefCell<Option<SettingsWindow>>>,
+    ui_weak: slint::Weak<AppWindow>,
+    config: Rc<RefCell<AppConfig>>,
+    monitors: Rc<RefCell<Vec<monitor::MonitorDevice>>>,
+    appbar: Rc<RefCell<Option<AppBarManager>>>,
+    tray: Rc<RefCell<Option<TrayIcon>>>,
+    hwnd: Rc<RefCell<isize>>,
+    ctrl_tx: std::sync::mpsc::Sender<TelemetryControl>,
+    models: PersistentModels,
+}
+
+fn wire_settings_callbacks(sw: &SettingsWindow, ctx: &SettingsOpenCtx) {
+    let sw_close = sw.as_weak();
+    sw.on_request_close(move || {
+        if let Some(sw) = sw_close.upgrade() {
+            let _ = sw.hide();
+        }
+    });
+
+    let sw_culture = sw.as_weak();
+    let ui_culture = ctx.ui_weak.clone();
+    let mons_culture = ctx.monitors.clone();
+    sw.on_culture_changed(move |new_culture| {
+        let culture_str = new_culture.to_string();
+        tray::win32::set_tray_culture(&culture_str);
+        let strings = i18n::load_locale(&culture_str);
+        if let Some(sw) = sw_culture.upgrade() {
+            apply_locale_to_settings(&sw, &strings);
+            let current_idx = sw.get_monitor_idx();
+            let mons = mons_culture.borrow();
+            let labels = monitor::build_monitor_labels(&mons, &strings.monitor_primary_tag);
+            sw.set_monitor_names(set_slint_string_list(&labels));
+            let clamped = if mons.is_empty() {
+                0
+            } else {
+                current_idx.clamp(0, (mons.len() as i32) - 1)
+            };
+            sw.set_monitor_idx(clamped);
+        }
+        if let Some(ui) = ui_culture.upgrade() {
+            apply_locale_to_app(&ui, &strings);
+        }
+    });
+
+    let sw_up = sw.as_weak();
+    sw.on_request_move_module_up(move |mod_id| {
+        if let Some(sw) = sw_up.upgrade() {
+            let model = sw.get_module_order();
+            let mut order: Vec<String> = (0..model.row_count())
+                .filter_map(|i| model.row_data(i).map(|s| s.to_string()))
+                .collect();
+            if config::move_module_up(&mut order, &mod_id) {
+                sw.set_module_order(set_slint_string_list(&order));
+            }
+        }
+    });
+
+    let sw_down = sw.as_weak();
+    sw.on_request_move_module_down(move |mod_id| {
+        if let Some(sw) = sw_down.upgrade() {
+            let model = sw.get_module_order();
+            let mut order: Vec<String> = (0..model.row_count())
+                .filter_map(|i| model.row_data(i).map(|s| s.to_string()))
+                .collect();
+            if config::move_module_down(&mut order, &mod_id) {
+                sw.set_module_order(set_slint_string_list(&order));
+            }
+        }
+    });
+
+    let sw_refresh = sw.as_weak();
+    let ui_refresh = ctx.ui_weak.clone();
+    let mons_refresh = ctx.monitors.clone();
+    let cfg_refresh = ctx.config.clone();
+    sw.on_request_refresh_monitors(move || {
+        if let Some(sw) = sw_refresh.upgrade() {
+            let prev_idx = sw.get_monitor_idx().max(0) as usize;
+            let prev_id = mons_refresh
+                .borrow()
+                .get(prev_idx)
+                .map(|m| m.id.clone())
+                .unwrap_or_default();
+            let ui_opt = ui_refresh.upgrade();
+            refresh_monitors_list(&mons_refresh, ui_opt.as_ref());
+
+            let mons = mons_refresh.borrow();
+            let culture = sw.get_culture().to_string();
+            let strings = i18n::load_locale(&culture);
+            let labels = monitor::build_monitor_labels(&mons, &strings.monitor_primary_tag);
+            let cfg = cfg_refresh.borrow();
+            let resolved_idx = if !prev_id.is_empty() {
+                monitor::resolve_monitor_index(&mons, &prev_id, cfg.screen_index)
+            } else {
+                monitor::resolve_monitor_index(&mons, &cfg.screen_id, cfg.screen_index)
+            };
+            sw.set_monitor_count(mons.len() as i32);
+            sw.set_monitor_names(set_slint_string_list(&labels));
+            sw.set_monitor_idx(resolved_idx as i32);
+        }
+    });
+
+    let ctx_apply = ctx.clone();
+    let sw_apply = sw.as_weak();
+    sw.on_request_apply(move || {
+        if let (Some(sw), Some(ui)) = (sw_apply.upgrade(), ctx_apply.ui_weak.upgrade()) {
+            let mut cfg = ctx_apply.config.borrow_mut();
+            let mons = ctx_apply.monitors.borrow();
+            if let (Ok(mut ab_guard), Ok(mut tray_guard)) =
+                (ctx_apply.appbar.try_borrow_mut(), ctx_apply.tray.try_borrow_mut())
+            {
+                apply_settings_to_app(
+                    &ui,
+                    &sw,
+                    &mut cfg,
+                    &mut ab_guard,
+                    &mut tray_guard,
+                    *ctx_apply.hwnd.borrow(),
+                    &mons,
+                    &ctx_apply.ctrl_tx,
+                    &ctx_apply.models,
+                );
+            }
+        }
+    });
+
+    let ctx_save = ctx.clone();
+    let sw_save = sw.as_weak();
+    sw.on_request_save(move || {
+        if let (Some(sw), Some(ui)) = (sw_save.upgrade(), ctx_save.ui_weak.upgrade()) {
+            let mut cfg = ctx_save.config.borrow_mut();
+            let mons = ctx_save.monitors.borrow();
+            if let (Ok(mut ab_guard), Ok(mut tray_guard)) =
+                (ctx_save.appbar.try_borrow_mut(), ctx_save.tray.try_borrow_mut())
+            {
+                apply_settings_to_app(
+                    &ui,
+                    &sw,
+                    &mut cfg,
+                    &mut ab_guard,
+                    &mut tray_guard,
+                    *ctx_save.hwnd.borrow(),
+                    &mons,
+                    &ctx_save.ctrl_tx,
+                    &ctx_save.models,
+                );
+            }
+            let _ = sw.hide();
+        }
+    });
+
+    let cfg_check = ctx.config.clone();
+    sw.on_request_check_updates(move || {
+        let culture = cfg_check.borrow().culture.clone();
+        std::thread::spawn(move || {
+            updater::run_manual_update_check(&culture);
+        });
+    });
+
+    let cfg_pawnio = ctx.config.clone();
+    sw.on_request_setup_pawnio(move || {
+        {
+            let mut cfg = cfg_pawnio.borrow_mut();
+            if cfg.pawnio_prompt_dismissed {
+                cfg.pawnio_prompt_dismissed = false;
+                let _ = cfg.save();
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let culture = cfg_pawnio.borrow().culture.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = telemetry::pawnio_win::launch_elevated_pawnio_setup() {
+                    log_msg(&format!("[PawnIO] Falha ao solicitar elevação UAC: {}", e));
+                    let s = i18n::load_locale(&culture);
+                    unsafe {
+                        use windows::core::HSTRING;
+                        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK};
+                        let title = HSTRING::from(s.pawnio_prompt_title);
+                        let body = HSTRING::from(format!("{} {}", s.pawnio_setup_err, e));
+                        let _ = MessageBoxW(None, &body, &title, MB_OK | MB_ICONWARNING);
+                    }
+                }
+            });
+        }
+    });
+}
+
+fn open_settings_window(ctx: &SettingsOpenCtx) {
+    if ctx.settings_holder.borrow().is_none() {
+        match SettingsWindow::new() {
+            Ok(sw) => {
+                wire_settings_callbacks(&sw, ctx);
+                *ctx.settings_holder.borrow_mut() = Some(sw);
+                log_msg("Janela SettingsWindow criada sob demanda (lazy).");
+            }
+            Err(e) => {
+                log_msg(&format!("Aviso: Falha ao instanciar SettingsWindow: {:?}", e));
+                return;
+            }
+        }
+    }
+
+    let ui_opt = ctx.ui_weak.upgrade();
+    refresh_monitors_list(&ctx.monitors, ui_opt.as_ref());
+
+    if let Some(sw) = ctx.settings_holder.borrow().as_ref() {
+        let cfg = ctx.config.borrow();
+        let mons = ctx.monitors.borrow();
+        apply_theme_to_settings(sw, &cfg);
+        populate_settings_ui(sw, &cfg, &mons);
+        let _ = sw.show();
     }
 }
 
@@ -589,6 +926,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     log_msg("1. Carregando configuraÃ§Ãµes 1:1...");
     let config = Rc::new(RefCell::new(AppConfig::load()));
 
+    {
+        let cfg = config.borrow();
+        let mode = theme::RendererMode::from_str_lossy(&cfg.renderer_mode);
+        let env_override = std::env::var("SLINT_BACKEND").ok();
+        if let Some(renderer_name) =
+            theme::resolve_slint_renderer_name(mode, env_override.as_deref())
+        {
+            log_msg(&format!("[Renderer] Selecionando backend Slint: {}", renderer_name));
+            if let Err(e) = slint::BackendSelector::new()
+                .renderer_name(renderer_name.to_string())
+                .select()
+            {
+                log_msg(&format!(
+                    "[Renderer] Aviso: falha ao selecionar '{}': {:?}",
+                    renderer_name, e
+                ));
+            }
+        }
+    }
+
     log_msg("2. Criando janela principal AppWindow (no-frame, STA)...");
     let ui = match AppWindow::new() {
         Ok(win) => {
@@ -613,17 +970,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    log_msg("3. Criando janela separada de ConfiguraÃ§Ãµes de 5 Abas 1:1...");
-    let settings_ui = match SettingsWindow::new() {
-        Ok(win) => {
-            log_msg("Janela SettingsWindow instanciada com sucesso.");
-            win
-        }
-        Err(e) => {
-            log_msg(&format!("Aviso: Falha ao instanciar SettingsWindow: {:?}", e));
-            return Err(Box::new(e));
-        }
-    };
+    log_msg("3. Configurando janela de Configurações sob demanda (lazy)...");
+    let settings_holder: Rc<RefCell<Option<SettingsWindow>>> = Rc::new(RefCell::new(None));
 
     let models = PersistentModels::attach(&ui);
 
@@ -632,8 +980,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let cfg = config.borrow();
         let init_strings = i18n::load_locale(&cfg.culture);
         apply_locale_to_app(&ui, &init_strings);
-        apply_locale_to_settings(&settings_ui, &init_strings);
-        settings_ui.set_culture(cfg.culture.clone().into());
+        apply_theme_to_app(&ui, &cfg, 0);
 
         ui.set_is_docked_right(cfg.is_dock_right());
         ui.set_is_appbar(cfg.use_app_bar);
@@ -661,37 +1008,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (tx, rx) = std::sync::mpsc::sync_channel::<TelemetrySnapshot>(1);
     let (ctrl_tx, ctrl_rx) = std::sync::mpsc::channel::<TelemetryControl>();
     let initial_polling_interval = config.borrow().polling_interval.clamp(100, 10000);
+    let initial_paused = config.borrow().initially_hidden;
     std::thread::spawn(move || {
         log_msg("[Telemetry Thread] Iniciada com sucesso.");
         let mut engine = TelemetryEngine::new();
         let mut interval = initial_polling_interval;
+        let mut paused = initial_paused;
+        let apply_batch = |first_cmd: TelemetryControl,
+                           interval: &mut u64,
+                           paused: &mut bool,
+                           engine: &mut TelemetryEngine| {
+            let mut reload = false;
+            let mut handle_cmd = |cmd: TelemetryControl| match cmd {
+                TelemetryControl::SetInterval(next) => {
+                    *interval = next.clamp(100, 10000);
+                    log_msg(&format!("[Telemetry Thread] Novo intervalo ativo: {} ms", *interval));
+                }
+                TelemetryControl::ReloadSensors => {
+                    reload = true;
+                }
+                TelemetryControl::SetPaused(p) => {
+                    *paused = p;
+                }
+            };
+            handle_cmd(first_cmd);
+            while let Ok(cmd) = ctrl_rx.try_recv() {
+                handle_cmd(cmd);
+            }
+            if reload {
+                log_msg("[Telemetry Thread] Recarregando sensores...");
+                engine.reload_sensors();
+            }
+        };
         loop {
+            if paused {
+                match ctrl_rx.recv() {
+                    Ok(first_cmd) => apply_batch(first_cmd, &mut interval, &mut paused, &mut engine),
+                    Err(_) => break,
+                }
+                continue;
+            }
+
             let snap = engine.snapshot();
             match tx.try_send(snap) {
                 Ok(()) | Err(std::sync::mpsc::TrySendError::Full(_)) => {}
                 Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
             }
             match ctrl_rx.recv_timeout(Duration::from_millis(interval)) {
-                Ok(first_cmd) => {
-                    let mut reload = false;
-                    let mut apply_cmd = |cmd: TelemetryControl| match cmd {
-                        TelemetryControl::SetInterval(next) => {
-                            interval = next.clamp(100, 10000);
-                            log_msg(&format!("[Telemetry Thread] Novo intervalo ativo: {} ms", interval));
-                        }
-                        TelemetryControl::ReloadSensors => {
-                            reload = true;
-                        }
-                    };
-                    apply_cmd(first_cmd);
-                    while let Ok(cmd) = ctrl_rx.try_recv() {
-                        apply_cmd(cmd);
-                    }
-                    if reload {
-                        log_msg("[Telemetry Thread] Recarregando sensores...");
-                        engine.reload_sensors();
-                    }
-                }
+                Ok(first_cmd) => apply_batch(first_cmd, &mut interval, &mut paused, &mut engine),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             }
@@ -822,232 +1186,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    let settings_weak = settings_ui.as_weak();
-    let config_for_settings = config.clone();
-    let monitors_for_settings = monitors.clone();
-    let ui_for_settings = ui.as_weak();
-    ui.on_request_open_settings(move || {
-        if let Some(sw) = settings_weak.upgrade() {
-            let ui_opt = ui_for_settings.upgrade();
-            refresh_monitors_list(&monitors_for_settings, ui_opt.as_ref());
-            let cfg = config_for_settings.borrow();
-            let mons = monitors_for_settings.borrow();
-            populate_settings_ui(&sw, &cfg, &mons);
-            let _ = sw.show();
-        }
-    });
+    let open_settings_ctx = SettingsOpenCtx {
+        settings_holder: settings_holder.clone(),
+        ui_weak: ui.as_weak(),
+        config: config.clone(),
+        monitors: monitors.clone(),
+        appbar: appbar_holder.clone(),
+        tray: tray_holder.clone(),
+        hwnd: hwnd_holder.clone(),
+        ctrl_tx: ctrl_tx.clone(),
+        models: models.clone(),
+    };
+
+    {
+        let ctx_open = open_settings_ctx.clone();
+        ui.on_request_open_settings(move || {
+            open_settings_window(&ctx_open);
+        });
+    }
 
     // O botÃ£o 'âœ•' no rodapÃ© oculta para a bandeja (AppBarHide) liberando o desktop
     let ui_weak_quit = ui.as_weak();
     let appbar_quit = appbar_holder.clone();
     let is_vis_quit = is_visible.clone();
+    let ctrl_quit = ctrl_tx.clone();
     ui.on_request_quit(move || {
         if let Some(ui) = ui_weak_quit.upgrade()
             && let Ok(mut ab_guard) = appbar_quit.try_borrow_mut() {
-                appbar_hide(&ui, &mut ab_guard, &is_vis_quit);
+                appbar_hide(&ui, &mut ab_guard, &is_vis_quit, &ctrl_quit);
             }
-    });
-
-    // Callbacks da Janela de ConfiguraÃ§Ãµes
-    let settings_weak_close = settings_ui.as_weak();
-    settings_ui.on_request_close(move || {
-        if let Some(sw) = settings_weak_close.upgrade() {
-            let _ = sw.hide();
-        }
-    });
-
-    let settings_weak_culture = settings_ui.as_weak();
-    let ui_weak_culture = ui.as_weak();
-    let monitors_culture = monitors.clone();
-    settings_ui.on_culture_changed(move |new_culture| {
-        let culture_str = new_culture.to_string();
-        tray::win32::set_tray_culture(&culture_str);
-        let strings = i18n::load_locale(&culture_str);
-        if let Some(sw) = settings_weak_culture.upgrade() {
-            apply_locale_to_settings(&sw, &strings);
-            let current_idx = sw.get_monitor_idx();
-            let mons = monitors_culture.borrow();
-            let labels = monitor::build_monitor_labels(&mons, &strings.monitor_primary_tag);
-            sw.set_monitor_names(set_slint_string_list(&labels));
-            let clamped = if mons.is_empty() {
-                0
-            } else {
-                current_idx.clamp(0, (mons.len() as i32) - 1)
-            };
-            sw.set_monitor_idx(clamped);
-        }
-        if let Some(ui) = ui_weak_culture.upgrade() {
-            apply_locale_to_app(&ui, &strings);
-        }
-    });
-
-    {
-        let sw_up = settings_ui.as_weak();
-        settings_ui.on_request_move_module_up(move |mod_id| {
-            if let Some(sw) = sw_up.upgrade() {
-                let model = sw.get_module_order();
-                let mut order: Vec<String> = (0..model.row_count())
-                    .filter_map(|i| model.row_data(i).map(|s| s.to_string()))
-                    .collect();
-                if config::move_module_up(&mut order, &mod_id) {
-                    sw.set_module_order(set_slint_string_list(&order));
-                }
-            }
-        });
-
-        let sw_down = settings_ui.as_weak();
-        settings_ui.on_request_move_module_down(move |mod_id| {
-            if let Some(sw) = sw_down.upgrade() {
-                let model = sw.get_module_order();
-                let mut order: Vec<String> = (0..model.row_count())
-                    .filter_map(|i| model.row_data(i).map(|s| s.to_string()))
-                    .collect();
-                if config::move_module_down(&mut order, &mod_id) {
-                    sw.set_module_order(set_slint_string_list(&order));
-                }
-            }
-        });
-
-        let sw_refresh = settings_ui.as_weak();
-        let ui_refresh = ui.as_weak();
-        let mons_refresh = monitors.clone();
-        let cfg_refresh = config.clone();
-        settings_ui.on_request_refresh_monitors(move || {
-            if let Some(sw) = sw_refresh.upgrade() {
-                let prev_idx = sw.get_monitor_idx().max(0) as usize;
-                let prev_id = mons_refresh
-                    .borrow()
-                    .get(prev_idx)
-                    .map(|m| m.id.clone())
-                    .unwrap_or_default();
-                let ui_opt = ui_refresh.upgrade();
-                refresh_monitors_list(&mons_refresh, ui_opt.as_ref());
-
-                let mons = mons_refresh.borrow();
-                let culture = sw.get_culture().to_string();
-                let strings = i18n::load_locale(&culture);
-                let labels = monitor::build_monitor_labels(&mons, &strings.monitor_primary_tag);
-                let cfg = cfg_refresh.borrow();
-                let resolved_idx = if !prev_id.is_empty() {
-                    monitor::resolve_monitor_index(&mons, &prev_id, cfg.screen_index)
-                } else {
-                    monitor::resolve_monitor_index(&mons, &cfg.screen_id, cfg.screen_index)
-                };
-                sw.set_monitor_count(mons.len() as i32);
-                sw.set_monitor_names(set_slint_string_list(&labels));
-                sw.set_monitor_idx(resolved_idx as i32);
-            }
-        });
-    }
-
-    // APLICAR (em tempo real)
-    let ctrl_apply = ctrl_tx.clone();
-    let settings_weak_apply = settings_ui.as_weak();
-    let config_apply = config.clone();
-    let ui_weak_apply = ui.as_weak();
-    let appbar_apply = appbar_holder.clone();
-    let tray_apply = tray_holder.clone();
-    let hwnd_apply = hwnd_holder.clone();
-    let monitors_apply = monitors.clone();
-    let models_apply = models.clone();
-    settings_ui.on_request_apply(move || {
-        if let (Some(sw), Some(ui)) = (settings_weak_apply.upgrade(), ui_weak_apply.upgrade()) {
-            let mut cfg = config_apply.borrow_mut();
-            let mons = monitors_apply.borrow();
-            if let (Ok(mut ab_guard), Ok(mut tray_guard)) =
-                (appbar_apply.try_borrow_mut(), tray_apply.try_borrow_mut())
-            {
-                apply_settings_to_app(
-                    &ui,
-                    &sw,
-                    &mut cfg,
-                    &mut ab_guard,
-                    &mut tray_guard,
-                    *hwnd_apply.borrow(),
-                    &mons,
-                    &ctrl_apply,
-                    &models_apply,
-                );
-            }
-        }
-    });
-
-    // SALVAR (aplica em tempo real e fecha a janela)
-    let ctrl_save = ctrl_tx.clone();
-    let settings_weak_save = settings_ui.as_weak();
-    let config_save = config.clone();
-    let ui_weak_save = ui.as_weak();
-    let appbar_save = appbar_holder.clone();
-    let tray_save = tray_holder.clone();
-    let hwnd_save = hwnd_holder.clone();
-    let monitors_save = monitors.clone();
-    let models_save = models.clone();
-    settings_ui.on_request_save(move || {
-        if let (Some(sw), Some(ui)) = (settings_weak_save.upgrade(), ui_weak_save.upgrade()) {
-            let mut cfg = config_save.borrow_mut();
-            let mons = monitors_save.borrow();
-            if let (Ok(mut ab_guard), Ok(mut tray_guard)) =
-                (appbar_save.try_borrow_mut(), tray_save.try_borrow_mut())
-            {
-                apply_settings_to_app(
-                    &ui,
-                    &sw,
-                    &mut cfg,
-                    &mut ab_guard,
-                    &mut tray_guard,
-                    *hwnd_save.borrow(),
-                    &mons,
-                    &ctrl_save,
-                    &models_save,
-                );
-            }
-            let _ = sw.hide();
-        }
-    });
-
-    let config_check = config.clone();
-    settings_ui.on_request_check_updates(move || {
-        let culture = config_check.borrow().culture.clone();
-        std::thread::spawn(move || {
-            updater::run_manual_update_check(&culture);
-        });
-    });
-
-    let config_pawnio_btn = config.clone();
-    settings_ui.on_request_setup_pawnio(move || {
-        {
-            let mut cfg = config_pawnio_btn.borrow_mut();
-            if cfg.pawnio_prompt_dismissed {
-                cfg.pawnio_prompt_dismissed = false;
-                let _ = cfg.save();
-            }
-        }
-        #[cfg(target_os = "windows")]
-        {
-            let culture = config_pawnio_btn.borrow().culture.clone();
-            std::thread::spawn(move || {
-                if let Err(e) = telemetry::pawnio_win::launch_elevated_pawnio_setup() {
-                    log_msg(&format!("[PawnIO] Falha ao solicitar elevação UAC: {}", e));
-                    let s = i18n::load_locale(&culture);
-                    unsafe {
-                        use windows::core::HSTRING;
-                        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK};
-                        let title = HSTRING::from(s.pawnio_prompt_title);
-                        let body = HSTRING::from(format!("{} {}", s.pawnio_setup_err, e));
-                        let _ = MessageBoxW(None, &body, &title, MB_OK | MB_ICONWARNING);
-                    }
-                }
-            });
-        }
     });
 
     let appbar_ref = appbar_holder.clone();
     let config_ref = config.clone();
     let tray_ref = tray_holder.clone();
 
-    // Timer de recebimento de telemetria periÃ³dico (250ms) e polling de eventos da bandeja
+    // Timer de recebimento de telemetria periÃ³dico (100ms) e polling de eventos da bandeja
     let ui_weak_timer = ui.as_weak();
-    let settings_weak_timer = settings_ui.as_weak();
+    let open_settings_timer = open_settings_ctx;
     let rx_ref = Rc::new(RefCell::new(rx));
     let models_timer = models.clone();
     let config_poll = config.clone();
@@ -1055,6 +1231,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let is_vis_clone = is_visible.clone();
     let appbar_tray = appbar_holder.clone();
     let monitors_tray_list = monitors.clone();
+    let ctrl_timer = ctrl_tx.clone();
+    let last_paused = Rc::new(RefCell::new(initial_paused));
+    let last_time_str = Rc::new(RefCell::new(String::new()));
+    let last_date_str = Rc::new(RefCell::new(String::new()));
     let last_cpu_temp: Rc<RefCell<Option<f32>>> = Rc::new(RefCell::new(None));
     let last_cpu_temp_timer = last_cpu_temp.clone();
     #[cfg(target_os = "windows")]
@@ -1076,21 +1256,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         && let Some(ui) = ui_weak_timer.upgrade()
                             && let Ok(mut ab_guard) = appbar_tray.try_borrow_mut() {
                                 if *is_vis_clone.borrow() {
-                                    appbar_hide(&ui, &mut ab_guard, &is_vis_clone);
+                                    appbar_hide(&ui, &mut ab_guard, &is_vis_clone, &ctrl_timer);
                                 } else {
-                                    appbar_show(&ui, &mut ab_guard, &is_vis_clone);
+                                    appbar_show(&ui, &mut ab_guard, &is_vis_clone, &ctrl_timer);
                                 }
                             }
 
-                    if events.open_settings
-                        && let Some(sw) = settings_weak_timer.upgrade() {
-                            let ui_opt = ui_weak_timer.upgrade();
-                            refresh_monitors_list(&monitors_tray_list, ui_opt.as_ref());
-                            let cfg = config_poll.borrow();
-                            let mons = monitors_tray_list.borrow();
-                            populate_settings_ui(&sw, &cfg, &mons);
-                            let _ = sw.show();
-                        }
+                    if events.open_settings {
+                        open_settings_window(&open_settings_timer);
+                    }
 
                     if events.toggle_side
                         && let Some(ui) = ui_weak_timer.upgrade() {
@@ -1163,7 +1337,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                     if events.reload_sensors {
                         log_msg("Recarregar sensores solicitado via menu da bandeja.");
-                        let _ = ctrl_tx.send(TelemetryControl::ReloadSensors);
+                        let _ = ctrl_timer.send(TelemetryControl::ReloadSensors);
                     }
 
                     if events.update_pos
@@ -1175,7 +1349,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if events.show_window
                         && let Some(ui) = ui_weak_timer.upgrade()
                             && let Ok(mut ab_guard) = appbar_tray.try_borrow_mut() {
-                                appbar_show(&ui, &mut ab_guard, &is_vis_clone);
+                                appbar_show(&ui, &mut ab_guard, &is_vis_clone, &ctrl_timer);
                             }
 
                     if events.exit {
@@ -1193,20 +1367,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = cfg.save();
             }
 
-            // Atualiza telemetria
+            let paused_now = should_pause_telemetry(
+                *is_vis_clone.borrow(),
+                tray::win32::is_fullscreen_covered(),
+            );
+            if paused_now != *last_paused.borrow() {
+                *last_paused.borrow_mut() = paused_now;
+                let _ = ctrl_timer.send(TelemetryControl::SetPaused(paused_now));
+            }
+            if paused_now {
+                return;
+            }
+
+            // Atualiza telemetria e relógio apenas quando visível e não coberto por tela cheia
             if let Some(ui) = ui_weak_timer.upgrade() {
                 let now = Local::now();
                 let cfg = config_poll.borrow();
                 let time_fmt = if cfg.clock_24hr { "%H:%M:%S" } else { "%I:%M:%S %p" };
-                ui.set_time_str(now.format(time_fmt).to_string().into());
+                let next_time = now.format(time_fmt).to_string();
+                if next_time != *last_time_str.borrow() {
+                    ui.set_time_str(next_time.clone().into());
+                    *last_time_str.borrow_mut() = next_time;
+                }
 
-                let date_str = match cfg.date_setting.as_str() {
+                let next_date = match cfg.date_setting.as_str() {
                     "Disabled" => String::new(),
                     "Short" => now.format("%d/%m").to_string(),
                     "Long" => now.format("%d de %B de %Y").to_string(),
                     _ => now.format("%A, %d %b").to_string(),
                 };
-                ui.set_date_str(date_str.into());
+                if next_date != *last_date_str.borrow() {
+                    ui.set_date_str(next_date.clone().into());
+                    *last_date_str.borrow_mut() = next_date;
+                }
 
                 if let Ok(rx_guard) = rx_ref.try_borrow() {
                     let mut latest_snap = None;
@@ -1242,12 +1435,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     *hwnd_init.borrow_mut() = hwnd_isize;
                     log_msg(&format!("Janela HWND encontrada: 0x{:X}", hwnd_isize));
 
-                        // 1. DWM Mica / Acrylic
-                        dwm::win32::apply_fluent_effects(hwnd_isize);
+                        // 1. DWM Mica / Acrylic / Solid + Theme
+                        let cfg = config_ref.borrow();
+                        if let Some(ui) = ui_weak_init.upgrade() {
+                            apply_theme_to_app(&ui, &cfg, hwnd_isize);
+                        } else {
+                            let mode = theme::ThemeMode::from_str_lossy(&cfg.theme_mode);
+                            let backdrop = theme::BackdropMode::from_str_lossy(&cfg.backdrop_mode);
+                            let p = theme::build_palette(mode, backdrop, cfg.bg_opacity, cfg.use_system_accent);
+                            dwm::win32::apply_fluent_effects(hwnd_isize, &cfg.backdrop_mode, p.is_dark, false);
+                        }
                         log_msg("Efeitos DWM aplicados.");
 
                         // 2. Tray Icon
-                        let cfg = config_ref.borrow();
                         if cfg.show_tray_icon {
                             let mut tray = TrayIcon::new(hwnd_isize);
                             if tray.init() {
@@ -1814,5 +2014,13 @@ mod tests {
             compute_visible_modules(&cfg, true),
             vec!["network", "cpu", "disks"]
         );
+    }
+
+    #[test]
+    fn should_pause_telemetry_pauses_when_hidden_or_covered_on_same_monitor() {
+        assert!(!should_pause_telemetry(true, false));
+        assert!(should_pause_telemetry(false, false));
+        assert!(should_pause_telemetry(true, true));
+        assert!(should_pause_telemetry(false, true));
     }
 }
