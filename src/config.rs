@@ -2,6 +2,11 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub const KNOWN_MODULES: [&str; 5] = ["cpu", "ram", "gpu", "disks", "network"];
+pub const MIN_ALERT_TEMP_C: u32 = 40;
+pub const MAX_ALERT_TEMP_C: u32 = 110;
+pub const DEFAULT_ALERT_TEMP_C: u32 = 80;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct AppConfig {
@@ -11,6 +16,9 @@ pub struct AppConfig {
 
     #[serde(default = "default_screen_index")]
     pub screen_index: usize,
+
+    #[serde(default = "default_empty_string")]
+    pub screen_id: String,
 
     #[serde(default = "default_culture")]
     pub culture: String, // "pt-BR", "en-US", etc.
@@ -123,6 +131,12 @@ pub struct AppConfig {
     #[serde(default = "default_module_order")]
     pub module_order: Vec<String>,
 
+    #[serde(default = "default_alert_temp")]
+    pub cpu_alert_temp: u32,
+
+    #[serde(default = "default_alert_temp")]
+    pub gpu_alert_temp: u32,
+
     // Aba Atalhos de Teclado
     #[serde(default = "default_toggle_hotkey")]
     pub hotkey_toggle: String,
@@ -178,14 +192,61 @@ fn default_module_order() -> Vec<String> {
         "network".to_string(),
     ]
 }
+fn default_alert_temp() -> u32 { DEFAULT_ALERT_TEMP_C }
 fn default_toggle_hotkey() -> String { "Ctrl+Shift+S".to_string() }
 fn default_empty_string() -> String { String::new() }
+
+pub fn normalize_module_order(order: &[String]) -> Vec<String> {
+    let mut normalized = Vec::with_capacity(KNOWN_MODULES.len());
+    for entry in order {
+        let lower = entry.trim().to_ascii_lowercase();
+        if KNOWN_MODULES.contains(&lower.as_str()) && !normalized.contains(&lower) {
+            normalized.push(lower);
+        }
+    }
+    for &known in &KNOWN_MODULES {
+        if !normalized.iter().any(|item| item == known) {
+            normalized.push(known.to_string());
+        }
+    }
+    normalized
+}
+
+pub fn move_module_up(order: &mut Vec<String>, module_id: &str) -> bool {
+    *order = normalize_module_order(order);
+    let target = module_id.trim().to_ascii_lowercase();
+    if let Some(idx) = order.iter().position(|id| id == &target)
+        && idx > 0
+    {
+        order.swap(idx - 1, idx);
+        return true;
+    }
+    false
+}
+
+pub fn move_module_down(order: &mut Vec<String>, module_id: &str) -> bool {
+    *order = normalize_module_order(order);
+    let target = module_id.trim().to_ascii_lowercase();
+    if let Some(idx) = order.iter().position(|id| id == &target)
+        && idx + 1 < order.len()
+    {
+        order.swap(idx, idx + 1);
+        return true;
+    }
+    false
+}
+
+#[allow(dead_code)]
+pub fn is_temp_alert_active(alert_enabled: bool, temp_c: Option<f32>, threshold_c: u32) -> bool {
+    alert_enabled && temp_c.is_some_and(|t| t > 0.0 && t >= threshold_c as f32)
+}
 
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
             dock_edge: default_dock_edge(),
             screen_index: default_screen_index(),
+            screen_id: default_empty_string(),
             culture: default_culture(),
             use_app_bar: default_true(),
             always_top: default_true(),
@@ -222,6 +283,8 @@ impl Default for AppConfig {
             show_all_disks: default_false(),
             show_sparklines: default_true(),
             module_order: default_module_order(),
+            cpu_alert_temp: default_alert_temp(),
+            gpu_alert_temp: default_alert_temp(),
             hotkey_toggle: default_toggle_hotkey(),
             hotkey_cycle_edge: default_empty_string(),
             hotkey_cycle_screen: default_empty_string(),
@@ -297,6 +360,9 @@ impl AppConfig {
         if let Ok(content) = fs::read_to_string(settings_path)
             && let Ok(mut cfg) = serde_json::from_str::<Self>(&content) {
                 cfg.sidebar_width = cfg.sidebar_width.clamp(180, 360);
+                cfg.cpu_alert_temp = cfg.cpu_alert_temp.clamp(MIN_ALERT_TEMP_C, MAX_ALERT_TEMP_C);
+                cfg.gpu_alert_temp = cfg.gpu_alert_temp.clamp(MIN_ALERT_TEMP_C, MAX_ALERT_TEMP_C);
+                cfg.module_order = normalize_module_order(&cfg.module_order);
                 return (cfg, false);
             }
 
@@ -595,5 +661,86 @@ show_sparklines = false
         assert_eq!(cfg.culture, "en-US");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn normalize_module_order_deduplicates_filters_unknowns_and_appends_missing() {
+        let input = vec![
+            " GPU ".to_string(),
+            "unknown".to_string(),
+            "gpu".to_string(),
+            "CPU".to_string(),
+        ];
+        assert_eq!(
+            normalize_module_order(&input),
+            vec!["gpu", "cpu", "ram", "disks", "network"]
+        );
+    }
+
+    #[test]
+    fn move_module_up_and_down_respect_boundaries_and_unknown_ids() {
+        let mut order = default_module_order();
+        assert!(!move_module_up(&mut order, "cpu"));
+        assert!(!move_module_down(&mut order, "network"));
+        assert!(!move_module_up(&mut order, "invalid"));
+        assert!(!move_module_down(&mut order, "invalid"));
+
+        assert!(move_module_up(&mut order, "gpu"));
+        assert_eq!(order, vec!["cpu", "gpu", "ram", "disks", "network"]);
+
+        assert!(move_module_down(&mut order, "cpu"));
+        assert_eq!(order, vec!["gpu", "cpu", "ram", "disks", "network"]);
+    }
+
+    #[test]
+    fn alert_temps_and_screen_id_round_trip_and_clamp_on_load() {
+        let dir = unique_temp_dir("alerts");
+        let settings_path = dir.join("Settings.json");
+
+        let cfg = AppConfig {
+            screen_id: r"\\?\DISPLAY#DEL1234".to_string(),
+            cpu_alert_temp: 75,
+            gpu_alert_temp: 92,
+            ..Default::default()
+        };
+        assert_eq!(AppConfig::default().cpu_alert_temp, 80);
+        assert_eq!(AppConfig::default().gpu_alert_temp, 80);
+
+        cfg.save_to(&settings_path).unwrap();
+        let raw = fs::read_to_string(&settings_path).unwrap();
+        assert!(raw.contains("\"CpuAlertTemp\": 75"));
+        assert!(raw.contains("\"GpuAlertTemp\": 92"));
+        assert!(raw.contains("\"ScreenId\":"));
+
+        let (loaded, should_save) = AppConfig::load_from_paths(&settings_path, None);
+        assert!(!should_save);
+        assert_eq!(loaded.cpu_alert_temp, 75);
+        assert_eq!(loaded.gpu_alert_temp, 92);
+        assert_eq!(loaded.screen_id, r"\\?\DISPLAY#DEL1234");
+
+        fs::write(
+            &settings_path,
+            r#"{"CpuAlertTemp": 10, "GpuAlertTemp": 250, "ModuleOrder": ["network", "cpu"]}"#,
+        )
+        .unwrap();
+        let (clamped, _) = AppConfig::load_from_paths(&settings_path, None);
+        assert_eq!(clamped.cpu_alert_temp, MIN_ALERT_TEMP_C);
+        assert_eq!(clamped.gpu_alert_temp, MAX_ALERT_TEMP_C);
+        assert_eq!(
+            clamped.module_order,
+            vec!["network", "cpu", "ram", "gpu", "disks"]
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn is_temp_alert_active_handles_thresholds_none_zero_and_disabled() {
+        assert!(!is_temp_alert_active(false, Some(95.0), 80));
+        assert!(!is_temp_alert_active(true, None, 80));
+        assert!(!is_temp_alert_active(true, Some(0.0), 40));
+        assert!(!is_temp_alert_active(true, Some(79.9), 80));
+        assert!(is_temp_alert_active(true, Some(80.0), 80));
+        assert!(is_temp_alert_active(true, Some(85.5), 80));
     }
 }
