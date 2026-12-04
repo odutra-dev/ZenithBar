@@ -73,8 +73,42 @@ pub struct I18nStrings {
     pub collapse_menu_desc: String,
     pub auto_update_label: String,
     pub auto_update_desc: String,
+    #[serde(default = "default_renderer_label")]
+    pub renderer_label: String,
+    #[serde(default = "default_renderer_desc")]
+    pub renderer_desc: String,
+    #[serde(default = "default_renderer_auto")]
+    pub renderer_auto: String,
+    #[serde(default = "default_renderer_gpu")]
+    pub renderer_gpu: String,
+    #[serde(default = "default_renderer_software")]
+    pub renderer_software: String,
 
     // Tab Style
+    #[serde(default = "default_theme_label")]
+    pub theme_label: String,
+    #[serde(default = "default_theme_desc")]
+    pub theme_desc: String,
+    #[serde(default = "default_theme_auto")]
+    pub theme_auto: String,
+    #[serde(default = "default_theme_dark")]
+    pub theme_dark: String,
+    #[serde(default = "default_theme_light")]
+    pub theme_light: String,
+    #[serde(default = "default_backdrop_label")]
+    pub backdrop_label: String,
+    #[serde(default = "default_backdrop_desc")]
+    pub backdrop_desc: String,
+    #[serde(default = "default_backdrop_mica")]
+    pub backdrop_mica: String,
+    #[serde(default = "default_backdrop_acrylic")]
+    pub backdrop_acrylic: String,
+    #[serde(default = "default_backdrop_solid")]
+    pub backdrop_solid: String,
+    #[serde(default = "default_system_accent_label")]
+    pub system_accent_label: String,
+    #[serde(default = "default_system_accent_desc")]
+    pub system_accent_desc: String,
     pub sidebar_width_label: String,
     pub sidebar_width_desc: String,
     pub bg_opacity_label: String,
@@ -193,6 +227,23 @@ fn default_gpu_alert_temp_label() -> String {
 fn default_gpu_alert_temp_desc() -> String {
     "Highlights GPU card in red at or above this temperature".to_string()
 }
+fn default_renderer_label() -> String { "Graphics Renderer".to_string() }
+fn default_renderer_desc() -> String { "GPU for smoothness or Software (CPU) for zero GPU use in games (auto-restarts)".to_string() }
+fn default_renderer_auto() -> String { "Auto".to_string() }
+fn default_renderer_gpu() -> String { "GPU".to_string() }
+fn default_renderer_software() -> String { "CPU".to_string() }
+fn default_theme_label() -> String { "Appearance Theme".to_string() }
+fn default_theme_desc() -> String { "Choose dark, light, or follow your system theme".to_string() }
+fn default_theme_auto() -> String { "Auto".to_string() }
+fn default_theme_dark() -> String { "Dark".to_string() }
+fn default_theme_light() -> String { "Light".to_string() }
+fn default_backdrop_label() -> String { "Window Backdrop (Windows 11)".to_string() }
+fn default_backdrop_desc() -> String { "Mica is lightest; Acrylic adds frosted blur; Solid is opaque".to_string() }
+fn default_backdrop_mica() -> String { "Mica".to_string() }
+fn default_backdrop_acrylic() -> String { "Acrylic".to_string() }
+fn default_backdrop_solid() -> String { "Solid".to_string() }
+fn default_system_accent_label() -> String { "Use System Accent Color".to_string() }
+fn default_system_accent_desc() -> String { "Matches your OS accent color for highlights and controls".to_string() }
 fn default_pawnio_label() -> String {
     "  └ CPU Temperature Driver (PawnIO)".to_string()
 }
@@ -346,6 +397,23 @@ mod tests {
             assert!(!s.gpu_alert_temp_label.is_empty(), "{loc} missing gpu_alert_temp_label");
             assert!(!s.gpu_alert_temp_desc.is_empty(), "{loc} missing gpu_alert_temp_desc");
             assert!(!s.alert_blink_desc.contains("80°C"), "{loc} alert_blink_desc must not hardcode 80°C");
+            assert!(!s.renderer_label.is_empty(), "{loc} missing renderer_label");
+            assert!(!s.renderer_desc.is_empty(), "{loc} missing renderer_desc");
+            assert!(!s.renderer_auto.is_empty(), "{loc} missing renderer_auto");
+            assert!(!s.renderer_gpu.is_empty(), "{loc} missing renderer_gpu");
+            assert!(!s.renderer_software.is_empty(), "{loc} missing renderer_software");
+            assert!(!s.theme_label.is_empty(), "{loc} missing theme_label");
+            assert!(!s.theme_desc.is_empty(), "{loc} missing theme_desc");
+            assert!(!s.theme_auto.is_empty(), "{loc} missing theme_auto");
+            assert!(!s.theme_dark.is_empty(), "{loc} missing theme_dark");
+            assert!(!s.theme_light.is_empty(), "{loc} missing theme_light");
+            assert!(!s.backdrop_label.is_empty(), "{loc} missing backdrop_label");
+            assert!(!s.backdrop_desc.is_empty(), "{loc} missing backdrop_desc");
+            assert!(!s.backdrop_mica.is_empty(), "{loc} missing backdrop_mica");
+            assert!(!s.backdrop_acrylic.is_empty(), "{loc} missing backdrop_acrylic");
+            assert!(!s.backdrop_solid.is_empty(), "{loc} missing backdrop_solid");
+            assert!(!s.system_accent_label.is_empty(), "{loc} missing system_accent_label");
+            assert!(!s.system_accent_desc.is_empty(), "{loc} missing system_accent_desc");
         }
     }
 }
