@@ -12,24 +12,34 @@ pub struct TrayEvents {
     pub exit: bool,
 }
 
+#[cfg(any(target_os = "windows", test))]
+pub fn should_demote_for_fullscreen(
+    is_fullscreen: bool,
+    fg_monitor_raw: isize,
+    own_monitor_raw: isize,
+) -> bool {
+    is_fullscreen && fg_monitor_raw != 0 && fg_monitor_raw == own_monitor_raw
+}
+
 #[cfg(target_os = "windows")]
 pub mod win32 {
     use super::TrayEvents;
     use std::sync::atomic::{AtomicBool, Ordering};
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Shell::{
         DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, Shell_NotifyIconW,
         NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics,
-        LoadIconW, LoadImageW, SetForegroundWindow, SetWindowPos, TrackPopupMenuEx,
-        HICON, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDI_APPLICATION, IMAGE_ICON,
-        LR_DEFAULTCOLOR, LR_SHARED, MF_SEPARATOR, MF_STRING, SM_CXSMICON, SM_CYSMICON,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, TPM_BOTTOMALIGN, TPM_RIGHTBUTTON,
-        WM_APP, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WM_USER,
+        AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetForegroundWindow,
+        GetSystemMetrics, LoadIconW, LoadImageW, SetForegroundWindow, SetWindowPos,
+        TrackPopupMenuEx, HICON, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDI_APPLICATION,
+        IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, MF_SEPARATOR, MF_STRING, SM_CXSMICON, SM_CYSMICON,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, TPM_BOTTOMALIGN, TPM_RIGHTBUTTON, WM_APP,
+        WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WM_USER,
     };
 
     pub const WM_APPBAR_CALLBACK: u32 = WM_USER + 102;
@@ -69,10 +79,15 @@ pub mod win32 {
     static SHOULD_REFRESH_DISPLAYS: AtomicBool = AtomicBool::new(false);
     static SHOULD_EXIT: AtomicBool = AtomicBool::new(false);
     static IS_ALWAYS_TOP: AtomicBool = AtomicBool::new(true);
+    static IS_COVERED_BY_FULLSCREEN: AtomicBool = AtomicBool::new(false);
     static TRAY_CULTURE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 
     pub fn set_always_top_state(always_top: bool) {
         IS_ALWAYS_TOP.store(always_top, Ordering::SeqCst);
+    }
+
+    pub fn is_fullscreen_covered() -> bool {
+        IS_COVERED_BY_FULLSCREEN.load(Ordering::SeqCst)
     }
 
     pub fn set_tray_culture(culture: &str) {
@@ -242,19 +257,35 @@ pub mod win32 {
                 ABN_FULLSCREENAPP => {
                     let is_fullscreen = lparam.0 != 0;
                     if is_fullscreen {
-                        // Janela em tela cheia (jogos, YouTube, F11): envia a barra para trás
-                        unsafe {
-                            let _ = SetWindowPos(
-                                hwnd,
-                                Some(HWND_BOTTOM),
-                                0,
-                                0,
-                                0,
-                                0,
-                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                            );
+                        let same_monitor = unsafe {
+                            let fg = GetForegroundWindow();
+                            let fg_mon = if !fg.0.is_null() {
+                                MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST).0 as isize
+                            } else {
+                                0
+                            };
+                            let own_mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0 as isize;
+                            super::should_demote_for_fullscreen(true, fg_mon, own_mon)
+                        };
+                        if same_monitor {
+                            // Janela em tela cheia no mesmo monitor do ZenithBar: envia para trás e pausa coleta
+                            IS_COVERED_BY_FULLSCREEN.store(true, Ordering::SeqCst);
+                            unsafe {
+                                let _ = SetWindowPos(
+                                    hwnd,
+                                    Some(HWND_BOTTOM),
+                                    0,
+                                    0,
+                                    0,
+                                    0,
+                                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                                );
+                            }
+                        } else {
+                            IS_COVERED_BY_FULLSCREEN.store(false, Ordering::SeqCst);
                         }
                     } else {
+                        IS_COVERED_BY_FULLSCREEN.store(false, Ordering::SeqCst);
                         // Saiu de tela cheia: restaura Z-order conforme configuração
                         let insert_after = if IS_ALWAYS_TOP.load(Ordering::SeqCst) {
                             HWND_TOPMOST
@@ -409,6 +440,10 @@ pub mod win32 {
     static TRAY_CULTURE: RwLock<String> = RwLock::new(String::new());
 
     pub fn set_always_top_state(_always_top: bool) {}
+
+    pub fn is_fullscreen_covered() -> bool {
+        false
+    }
 
     pub fn set_tray_culture(culture: &str) {
         if let Ok(mut lock) = TRAY_CULTURE.write() {
@@ -598,5 +633,19 @@ pub mod win32 {
         fn drop(&mut self) {
             self.remove();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_demote_for_fullscreen;
+
+    #[test]
+    fn fullscreen_demotes_only_when_same_monitor_and_valid_handles() {
+        assert!(should_demote_for_fullscreen(true, 100, 100));
+        assert!(!should_demote_for_fullscreen(true, 100, 200));
+        assert!(!should_demote_for_fullscreen(false, 100, 100));
+        assert!(!should_demote_for_fullscreen(true, 0, 100));
+        assert!(!should_demote_for_fullscreen(true, 100, 0));
     }
 }
