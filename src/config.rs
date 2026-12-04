@@ -63,9 +63,21 @@ pub struct AppConfig {
     #[serde(default = "default_false")]
     pub initially_hidden: bool,
 
+    #[serde(default = "default_renderer_mode")]
+    pub renderer_mode: String, // "Auto", "GPU", "Software"
+
     // Aba Personalização (Customize)
     #[serde(default = "default_sidebar_width")]
     pub sidebar_width: u32,
+
+    #[serde(default = "default_theme_mode")]
+    pub theme_mode: String, // "Auto", "Dark", "Light"
+
+    #[serde(default = "default_backdrop_mode")]
+    pub backdrop_mode: String, // "Mica", "Acrylic", "Solid"
+
+    #[serde(default = "default_false")]
+    pub use_system_accent: bool,
 
     #[serde(default = "default_false")]
     pub auto_bg_color: bool,
@@ -193,8 +205,35 @@ fn default_module_order() -> Vec<String> {
     ]
 }
 fn default_alert_temp() -> u32 { DEFAULT_ALERT_TEMP_C }
+fn default_renderer_mode() -> String { "Auto".to_string() }
+fn default_theme_mode() -> String { "Dark".to_string() }
+fn default_backdrop_mode() -> String { "Mica".to_string() }
 fn default_toggle_hotkey() -> String { "Ctrl+Shift+S".to_string() }
 fn default_empty_string() -> String { String::new() }
+
+pub fn normalize_renderer_mode(s: &str) -> String {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "gpu" | "femtovg" | "hardware" => "GPU".to_string(),
+        "software" | "cpu" | "sw" => "Software".to_string(),
+        _ => "Auto".to_string(),
+    }
+}
+
+pub fn normalize_theme_mode(s: &str) -> String {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "auto" | "system" => "Auto".to_string(),
+        "light" | "claro" => "Light".to_string(),
+        _ => "Dark".to_string(),
+    }
+}
+
+pub fn normalize_backdrop_mode(s: &str) -> String {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "acrylic" => "Acrylic".to_string(),
+        "solid" | "solido" | "sólido" => "Solid".to_string(),
+        _ => "Mica".to_string(),
+    }
+}
 
 pub fn normalize_module_order(order: &[String]) -> Vec<String> {
     let mut normalized = Vec::with_capacity(KNOWN_MODULES.len());
@@ -261,7 +300,11 @@ impl Default for AppConfig {
             show_tray_icon: default_true(),
             collapse_menu_bar: default_false(),
             initially_hidden: default_false(),
+            renderer_mode: default_renderer_mode(),
             sidebar_width: default_sidebar_width(),
+            theme_mode: default_theme_mode(),
+            backdrop_mode: default_backdrop_mode(),
+            use_system_accent: default_false(),
             auto_bg_color: default_false(),
             bg_color: default_bg_color(),
             bg_opacity: default_bg_opacity(),
@@ -363,6 +406,9 @@ impl AppConfig {
                 cfg.cpu_alert_temp = cfg.cpu_alert_temp.clamp(MIN_ALERT_TEMP_C, MAX_ALERT_TEMP_C);
                 cfg.gpu_alert_temp = cfg.gpu_alert_temp.clamp(MIN_ALERT_TEMP_C, MAX_ALERT_TEMP_C);
                 cfg.module_order = normalize_module_order(&cfg.module_order);
+                cfg.renderer_mode = normalize_renderer_mode(&cfg.renderer_mode);
+                cfg.theme_mode = normalize_theme_mode(&cfg.theme_mode);
+                cfg.backdrop_mode = normalize_backdrop_mode(&cfg.backdrop_mode);
                 return (cfg, false);
             }
 
@@ -742,5 +788,59 @@ show_sparklines = false
         assert!(!is_temp_alert_active(true, Some(79.9), 80));
         assert!(is_temp_alert_active(true, Some(80.0), 80));
         assert!(is_temp_alert_active(true, Some(85.5), 80));
+    }
+
+    #[test]
+    fn renderer_theme_backdrop_and_accent_round_trip_and_normalize() {
+        let dir = unique_temp_dir("theme-config");
+        let cfg_path = dir.join("Settings.json");
+
+        let default_cfg = AppConfig::default();
+        assert_eq!(default_cfg.renderer_mode, "Auto");
+        assert_eq!(default_cfg.theme_mode, "Dark");
+        assert_eq!(default_cfg.backdrop_mode, "Mica");
+        assert!(!default_cfg.use_system_accent);
+
+        let serialized = serde_json::to_string(&default_cfg).unwrap();
+        assert!(serialized.contains("\"RendererMode\":\"Auto\""));
+        assert!(serialized.contains("\"ThemeMode\":\"Dark\""));
+        assert!(serialized.contains("\"BackdropMode\":\"Mica\""));
+        assert!(serialized.contains("\"UseSystemAccent\":false"));
+
+        fs::write(
+            &cfg_path,
+            r#"{
+                "RendererMode": "cpu",
+                "ThemeMode": "system",
+                "BackdropMode": "sólido",
+                "UseSystemAccent": true
+            }"#,
+        )
+        .unwrap();
+
+        let (loaded, _should_save) = AppConfig::load_from_paths(&cfg_path, None);
+        assert_eq!(loaded.renderer_mode, "Software");
+        assert_eq!(loaded.theme_mode, "Auto");
+        assert_eq!(loaded.backdrop_mode, "Solid");
+        assert!(loaded.use_system_accent);
+
+        fs::write(
+            &cfg_path,
+            r#"{
+                "RendererMode": "invalid-backend",
+                "ThemeMode": "neon",
+                "BackdropMode": "glass",
+                "UseSystemAccent": false
+            }"#,
+        )
+        .unwrap();
+
+        let (fallback, _should_save_fallback) = AppConfig::load_from_paths(&cfg_path, None);
+        assert_eq!(fallback.renderer_mode, "Auto");
+        assert_eq!(fallback.theme_mode, "Dark");
+        assert_eq!(fallback.backdrop_mode, "Mica");
+        assert!(!fallback.use_system_accent);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
