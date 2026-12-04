@@ -191,6 +191,7 @@ pub mod win32 {
             let was_registered = self.is_registered;
             if was_registered {
                 self.unregister();
+                crate::monitor::win32::refresh_monitor_work_area(&mut self.monitor);
             }
             self.edge = edge;
             if was_registered {
@@ -200,11 +201,12 @@ pub mod win32 {
             }
         }
 
-        pub fn set_monitor(&mut self, monitor: MonitorDevice) {
+        pub fn set_monitor(&mut self, mut monitor: MonitorDevice) {
             let was_registered = self.is_registered;
             if was_registered {
                 self.unregister();
             }
+            crate::monitor::win32::refresh_monitor_work_area(&mut monitor);
             self.monitor = monitor;
             if was_registered {
                 self.register();
@@ -215,7 +217,13 @@ pub mod win32 {
 
         pub fn set_width(&mut self, width: i32) {
             self.width = width.clamp(180, 360);
-            self.update_position();
+            if self.is_registered {
+                self.unregister();
+                crate::monitor::win32::refresh_monitor_work_area(&mut self.monitor);
+                self.register();
+            } else {
+                self.update_position();
+            }
         }
 
         pub fn set_always_top(&mut self, always_top: bool) {
@@ -265,8 +273,12 @@ pub mod win32 {
                     DockEdge::Right => ABE_RIGHT,
                 };
 
-                let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd);
-                let scale = if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 };
+                let scale = if self.monitor.scale_factor > 0.0 && self.monitor.scale_factor.is_finite() {
+                    self.monitor.scale_factor
+                } else {
+                    let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd);
+                    if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 }
+                };
                 let (x, y, physical_w, h) =
                     super::compute_dock_geometry(self.edge, self.width, scale, &self.monitor);
                 let w = physical_w;
@@ -698,8 +710,12 @@ mod tests {
     fn sample_monitor(left: i32, width: i32, work_top: i32, work_height: i32) -> MonitorDevice {
         MonitorDevice {
             index: 0,
-            name: "Test".to_string(),
+            id: "test-monitor".to_string(),
+            model_name: "Test".to_string(),
+            device_name: "DISPLAY1".to_string(),
+            name: "1. Test — 2560×1392 (Primary)".to_string(),
             is_primary: true,
+            scale_factor: 1.0,
             left,
             top: 0,
             width,

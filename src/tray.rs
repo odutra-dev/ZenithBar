@@ -8,6 +8,7 @@ pub struct TrayEvents {
     pub update_pos: bool,
     pub show_window: bool,
     pub toggle_appbar: bool,
+    pub display_changed: bool,
     pub exit: bool,
 }
 
@@ -38,6 +39,7 @@ pub mod win32 {
 
     const WM_TRAYICON: u32 = WM_APP + 42;
     const WM_HOTKEY: u32 = 0x0312;
+    const WM_DISPLAYCHANGE: u32 = 0x007E;
     const HOTKEY_TOGGLE_ID: i32 = 100;
     const HOTKEY_EDGE_ID: i32 = 101;
     const HOTKEY_SCREEN_ID: i32 = 102;
@@ -64,6 +66,7 @@ pub mod win32 {
     static SHOULD_UPDATE_POS: AtomicBool = AtomicBool::new(false);
     static SHOULD_SHOW_WINDOW: AtomicBool = AtomicBool::new(false);
     static SHOULD_TOGGLE_APPBAR: AtomicBool = AtomicBool::new(false);
+    static SHOULD_REFRESH_DISPLAYS: AtomicBool = AtomicBool::new(false);
     static SHOULD_EXIT: AtomicBool = AtomicBool::new(false);
     static IS_ALWAYS_TOP: AtomicBool = AtomicBool::new(true);
     static TRAY_CULTURE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
@@ -174,6 +177,7 @@ pub mod win32 {
                 update_pos: SHOULD_UPDATE_POS.swap(false, Ordering::SeqCst),
                 show_window: SHOULD_SHOW_WINDOW.swap(false, Ordering::SeqCst),
                 toggle_appbar: SHOULD_TOGGLE_APPBAR.swap(false, Ordering::SeqCst),
+                display_changed: SHOULD_REFRESH_DISPLAYS.swap(false, Ordering::SeqCst),
                 exit: SHOULD_EXIT.swap(false, Ordering::SeqCst),
             }
         }
@@ -227,6 +231,10 @@ pub mod win32 {
         if msg == WM_SHOW_EXISTING_INSTANCE {
             SHOULD_SHOW_WINDOW.store(true, Ordering::SeqCst);
             return LRESULT(0);
+        }
+
+        if msg == WM_DISPLAYCHANGE {
+            SHOULD_REFRESH_DISPLAYS.store(true, Ordering::SeqCst);
         }
 
         if msg == WM_APPBAR_CALLBACK {
@@ -572,6 +580,7 @@ pub mod win32 {
                 update_pos: SHOULD_UPDATE_POS.swap(false, Ordering::SeqCst),
                 show_window: SHOULD_SHOW_WINDOW.swap(false, Ordering::SeqCst),
                 toggle_appbar: SHOULD_TOGGLE_APPBAR.swap(false, Ordering::SeqCst),
+                display_changed: false,
                 exit: SHOULD_EXIT.swap(false, Ordering::SeqCst),
             }
         }
