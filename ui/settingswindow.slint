@@ -38,6 +38,57 @@ component SettingItem inherits Rectangle {
     }
 }
 
+component OrderButtons inherits HorizontalLayout {
+    in property <bool> can_up: true;
+    in property <bool> can_down: true;
+    callback move_up();
+    callback move_down();
+    spacing: 4px;
+    alignment: center;
+
+    Rectangle {
+        width: 24px;
+        height: 24px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: root.can_up ? #ffffff18 : #ffffff08;
+        background: !root.can_up ? #ffffff04 : (up_ta.has-hover ? #38bdf830 : #ffffff10);
+        Text {
+            text: "▲";
+            font-size: 10px;
+            color: root.can_up ? #e2e8f0 : #475569;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        up_ta := TouchArea {
+            enabled: root.can_up;
+            mouse-cursor: root.can_up ? pointer : default;
+            clicked => { root.move_up(); }
+        }
+    }
+
+    Rectangle {
+        width: 24px;
+        height: 24px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: root.can_down ? #ffffff18 : #ffffff08;
+        background: !root.can_down ? #ffffff04 : (down_ta.has-hover ? #38bdf830 : #ffffff10);
+        Text {
+            text: "▼";
+            font-size: 10px;
+            color: root.can_down ? #e2e8f0 : #475569;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        down_ta := TouchArea {
+            enabled: root.can_down;
+            mouse-cursor: root.can_down ? pointer : default;
+            clicked => { root.move_down(); }
+        }
+    }
+}
+
 component TabButton inherits Rectangle {
     in property <string> title: "Tab";
     in property <image> icon_source;
@@ -98,6 +149,7 @@ export component SettingsWindow inherits Window {
     callback request_close();
     callback request_move_module_up(string);
     callback request_move_module_down(string);
+    callback request_refresh_monitors();
     callback culture_changed(string);
     callback request_check_updates();
     callback request_setup_pawnio();
@@ -128,6 +180,7 @@ export component SettingsWindow inherits Window {
     in-out property <string> i18n_monitor_primary: "Monitor 1 (Primary)";
     in-out property <string> i18n_monitor_2: "Monitor 2";
     in-out property <string> i18n_monitor_3: "Monitor 3";
+    in-out property <string> i18n_btn_refresh_monitors: "Refresh";
     in-out property <string> i18n_appbar_label: "Reserve Desktop Space (AppBar)";
     in-out property <string> i18n_appbar_desc: "Pushes maximized windows so they do not overlap the sidebar";
     in-out property <string> i18n_always_top_label: "Always on Top";
@@ -173,10 +226,14 @@ export component SettingsWindow inherits Window {
     in-out property <string> i18n_enable_cpu_desc: "Load %, clock, temperature and history";
     in-out property <string> i18n_show_cores_label: "  └ Per-Core Micro-Bars Grid";
     in-out property <string> i18n_show_cores_desc: "Displays micro-bar for each physical/logical core";
+    in-out property <string> i18n_cpu_alert_temp_label: "  └ CPU Alert Temperature";
+    in-out property <string> i18n_cpu_alert_temp_desc: "Highlights CPU card in red at or above this temperature";
     in-out property <string> i18n_enable_ram_label: "RAM Module";
     in-out property <string> i18n_enable_ram_desc: "Used GB, system total and percent occupied";
     in-out property <string> i18n_enable_gpu_label: "GPU Module";
     in-out property <string> i18n_enable_gpu_desc: "3D load, GPU temperature, VRAM and fan RPM";
+    in-out property <string> i18n_gpu_alert_temp_label: "  └ GPU Alert Temperature";
+    in-out property <string> i18n_gpu_alert_temp_desc: "Highlights GPU card in red at or above this temperature";
     in-out property <string> i18n_enable_disks_label: "Storage Module (Drives)";
     in-out property <string> i18n_enable_disks_desc: "Disk space and read/write speeds in real time";
     in-out property <string> i18n_show_all_disks_label: "  └ List All Connected Drives";
@@ -208,6 +265,7 @@ export component SettingsWindow inherits Window {
     in-out property <bool> dock_right: true;
     in-out property <int> monitor_idx: 0;
     in-out property <int> monitor_count: 1;
+    in-out property <[string]> monitor_names: [];
     in-out property <bool> use_app_bar: true;
     in-out property <bool> always_top: true;
     in-out property <bool> run_at_startup: false;
@@ -231,6 +289,9 @@ export component SettingsWindow inherits Window {
     in-out property <bool> alert_blink: true;
 
     // Aba Monitores
+    in-out property <[string]> module_order: ["cpu", "ram", "gpu", "disks", "network"];
+    in-out property <int> cpu_alert_temp: 80;
+    in-out property <int> gpu_alert_temp: 80;
     in-out property <bool> enable_cpu: true;
     in-out property <bool> show_cpu_cores: true;
     in-out property <bool> enable_ram: true;
@@ -380,26 +441,51 @@ export component SettingsWindow inherits Window {
                         }
                     }
 
-                    SettingItem {
-                        label: root.i18n_monitor_label;
-                        description: root.i18n_monitor_desc;
-                        HorizontalLayout {
+                    Rectangle {
+                        background: #00000020;
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: #ffffff0a;
+
+                        VerticalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            padding-top: 10px;
+                            padding-bottom: 10px;
                             spacing: 8px;
-                            alignment: center;
-                            Button {
-                                text: root.monitor_idx == 0 ? "✔ " + root.i18n_monitor_primary : root.i18n_monitor_primary;
-                                primary: root.monitor_idx == 0;
-                                clicked => { root.monitor_idx = 0; }
+
+                            HorizontalLayout {
+                                alignment: space-between;
+                                spacing: 8px;
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 2px;
+                                    horizontal-stretch: 1;
+                                    Text {
+                                        text: root.i18n_monitor_label;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: #f1f5f9;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: root.i18n_monitor_desc;
+                                        font-size: 11px;
+                                        color: #94a3b8;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                Button {
+                                    text: "↻ " + root.i18n_btn_refresh_monitors;
+                                    clicked => { root.request_refresh_monitors(); }
+                                }
                             }
-                            if root.monitor_count > 1 : Button {
-                                text: root.monitor_idx == 1 ? "✔ " + root.i18n_monitor_2 : root.i18n_monitor_2;
-                                primary: root.monitor_idx == 1;
-                                clicked => { root.monitor_idx = 1; }
-                            }
-                            if root.monitor_count > 2 : Button {
-                                text: root.monitor_idx == 2 ? "✔ " + root.i18n_monitor_3 : root.i18n_monitor_3;
-                                primary: root.monitor_idx == 2;
-                                clicked => { root.monitor_idx = 2; }
+
+                            ComboBox {
+                                model: root.monitor_names;
+                                current-index <=> root.monitor_idx;
                             }
                         }
                     }
@@ -643,75 +729,213 @@ export component SettingsWindow inherits Window {
                 if root.current_tab == 3 : VerticalLayout {
                     spacing: 8px;
 
-                    SettingItem {
-                        label: root.i18n_enable_cpu_label;
-                        description: root.i18n_enable_cpu_desc;
-                        CheckBox {
-                            checked: root.enable_cpu;
-                            toggled => { root.enable_cpu = self.checked; }
-                        }
-                    }
+                    for mod_id[idx] in root.module_order : VerticalLayout {
+                        spacing: 8px;
 
-                    SettingItem {
-                        label: root.i18n_show_cores_label;
-                        description: root.i18n_show_cores_desc;
-                        CheckBox {
-                            checked: root.show_cpu_cores;
-                            toggled => { root.show_cpu_cores = self.checked; }
-                        }
-                    }
+                        if mod_id == "cpu" : VerticalLayout {
+                            spacing: 8px;
 
-                    if root.show_pawnio_setup : SettingItem {
-                        label: root.i18n_pawnio_label;
-                        description: root.i18n_pawnio_desc;
-                        Button {
-                            text: root.i18n_btn_setup_pawnio;
-                            clicked => { root.request_setup_pawnio(); }
-                        }
-                    }
+                            SettingItem {
+                                label: root.i18n_enable_cpu_label;
+                                description: root.i18n_enable_cpu_desc;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    alignment: center;
+                                    OrderButtons {
+                                        can_up: idx > 0;
+                                        can_down: idx + 1 < root.module_order.length;
+                                        move_up => { root.request_move_module_up("cpu"); }
+                                        move_down => { root.request_move_module_down("cpu"); }
+                                    }
+                                    CheckBox {
+                                        checked: root.enable_cpu;
+                                        toggled => { root.enable_cpu = self.checked; }
+                                    }
+                                }
+                            }
 
-                    SettingItem {
-                        label: root.i18n_enable_ram_label;
-                        description: root.i18n_enable_ram_desc;
-                        CheckBox {
-                            checked: root.enable_ram;
-                            toggled => { root.enable_ram = self.checked; }
-                        }
-                    }
+                            SettingItem {
+                                label: root.i18n_show_cores_label;
+                                description: root.i18n_show_cores_desc;
+                                CheckBox {
+                                    checked: root.show_cpu_cores;
+                                    toggled => { root.show_cpu_cores = self.checked; }
+                                }
+                            }
 
-                    SettingItem {
-                        label: root.i18n_enable_gpu_label;
-                        description: root.i18n_enable_gpu_desc;
-                        CheckBox {
-                            checked: root.enable_gpu;
-                            toggled => { root.enable_gpu = self.checked; }
-                        }
-                    }
+                            SettingItem {
+                                label: root.i18n_cpu_alert_temp_label;
+                                description: root.i18n_cpu_alert_temp_desc;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    alignment: center;
+                                    Text { text: "40°C"; color: #94a3b8; font-size: 11px; vertical-alignment: center; }
+                                    Slider {
+                                        width: 130px;
+                                        minimum: 40;
+                                        maximum: 110;
+                                        value: root.cpu_alert_temp;
+                                        changed(val) => { root.cpu_alert_temp = round(val); }
+                                    }
+                                    Text { text: "110°C"; color: #94a3b8; font-size: 11px; vertical-alignment: center; }
+                                    Rectangle {
+                                        width: 48px;
+                                        height: 26px;
+                                        background: #ef444420;
+                                        border-radius: 4px;
+                                        border-width: 1px;
+                                        border-color: #ef444460;
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            Text {
+                                                text: root.cpu_alert_temp + "°C";
+                                                color: #fca5a5;
+                                                font-size: 11px;
+                                                font-weight: 700;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
 
-                    SettingItem {
-                        label: root.i18n_enable_disks_label;
-                        description: root.i18n_enable_disks_desc;
-                        CheckBox {
-                            checked: root.enable_disks;
-                            toggled => { root.enable_disks = self.checked; }
+                            if root.show_pawnio_setup : SettingItem {
+                                label: root.i18n_pawnio_label;
+                                description: root.i18n_pawnio_desc;
+                                Button {
+                                    text: root.i18n_btn_setup_pawnio;
+                                    clicked => { root.request_setup_pawnio(); }
+                                }
+                            }
                         }
-                    }
 
-                    SettingItem {
-                        label: root.i18n_show_all_disks_label;
-                        description: root.i18n_show_all_disks_desc;
-                        CheckBox {
-                            checked: root.show_all_disks;
-                            toggled => { root.show_all_disks = self.checked; }
+                        if mod_id == "ram" : SettingItem {
+                            label: root.i18n_enable_ram_label;
+                            description: root.i18n_enable_ram_desc;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                alignment: center;
+                                OrderButtons {
+                                    can_up: idx > 0;
+                                    can_down: idx + 1 < root.module_order.length;
+                                    move_up => { root.request_move_module_up("ram"); }
+                                    move_down => { root.request_move_module_down("ram"); }
+                                }
+                                CheckBox {
+                                    checked: root.enable_ram;
+                                    toggled => { root.enable_ram = self.checked; }
+                                }
+                            }
                         }
-                    }
 
-                    SettingItem {
-                        label: root.i18n_enable_network_label;
-                        description: root.i18n_enable_network_desc;
-                        CheckBox {
-                            checked: root.enable_network;
-                            toggled => { root.enable_network = self.checked; }
+                        if mod_id == "gpu" : VerticalLayout {
+                            spacing: 8px;
+
+                            SettingItem {
+                                label: root.i18n_enable_gpu_label;
+                                description: root.i18n_enable_gpu_desc;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    alignment: center;
+                                    OrderButtons {
+                                        can_up: idx > 0;
+                                        can_down: idx + 1 < root.module_order.length;
+                                        move_up => { root.request_move_module_up("gpu"); }
+                                        move_down => { root.request_move_module_down("gpu"); }
+                                    }
+                                    CheckBox {
+                                        checked: root.enable_gpu;
+                                        toggled => { root.enable_gpu = self.checked; }
+                                    }
+                                }
+                            }
+
+                            SettingItem {
+                                label: root.i18n_gpu_alert_temp_label;
+                                description: root.i18n_gpu_alert_temp_desc;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    alignment: center;
+                                    Text { text: "40°C"; color: #94a3b8; font-size: 11px; vertical-alignment: center; }
+                                    Slider {
+                                        width: 130px;
+                                        minimum: 40;
+                                        maximum: 110;
+                                        value: root.gpu_alert_temp;
+                                        changed(val) => { root.gpu_alert_temp = round(val); }
+                                    }
+                                    Text { text: "110°C"; color: #94a3b8; font-size: 11px; vertical-alignment: center; }
+                                    Rectangle {
+                                        width: 48px;
+                                        height: 26px;
+                                        background: #ef444420;
+                                        border-radius: 4px;
+                                        border-width: 1px;
+                                        border-color: #ef444460;
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            Text {
+                                                text: root.gpu_alert_temp + "°C";
+                                                color: #fca5a5;
+                                                font-size: 11px;
+                                                font-weight: 700;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if mod_id == "disks" : VerticalLayout {
+                            spacing: 8px;
+
+                            SettingItem {
+                                label: root.i18n_enable_disks_label;
+                                description: root.i18n_enable_disks_desc;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    alignment: center;
+                                    OrderButtons {
+                                        can_up: idx > 0;
+                                        can_down: idx + 1 < root.module_order.length;
+                                        move_up => { root.request_move_module_up("disks"); }
+                                        move_down => { root.request_move_module_down("disks"); }
+                                    }
+                                    CheckBox {
+                                        checked: root.enable_disks;
+                                        toggled => { root.enable_disks = self.checked; }
+                                    }
+                                }
+                            }
+
+                            SettingItem {
+                                label: root.i18n_show_all_disks_label;
+                                description: root.i18n_show_all_disks_desc;
+                                CheckBox {
+                                    checked: root.show_all_disks;
+                                    toggled => { root.show_all_disks = self.checked; }
+                                }
+                            }
+                        }
+
+                        if mod_id == "network" : SettingItem {
+                            label: root.i18n_enable_network_label;
+                            description: root.i18n_enable_network_desc;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                alignment: center;
+                                OrderButtons {
+                                    can_up: idx > 0;
+                                    can_down: idx + 1 < root.module_order.length;
+                                    move_up => { root.request_move_module_up("network"); }
+                                    move_down => { root.request_move_module_down("network"); }
+                                }
+                                CheckBox {
+                                    checked: root.enable_network;
+                                    toggled => { root.enable_network = self.checked; }
+                                }
+                            }
                         }
                     }
 

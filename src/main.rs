@@ -14,9 +14,7 @@ mod updater;
 use appbar::{win32::AppBarManager, DockEdge};
 use chrono::Local;
 use config::AppConfig;
-use monitor::win32::list_monitors;
-#[cfg(not(target_os = "windows"))]
-use monitor::win32::list_monitors_for_window;
+use monitor::win32::{list_monitors, list_monitors_for_window};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -197,6 +195,7 @@ fn apply_locale_to_settings(sw: &SettingsWindow, s: &i18n::I18nStrings) {
     sw.set_i18n_monitor_primary(s.monitor_primary.clone().into());
     sw.set_i18n_monitor_2(s.monitor_2.clone().into());
     sw.set_i18n_monitor_3(s.monitor_3.clone().into());
+    sw.set_i18n_btn_refresh_monitors(s.btn_refresh_monitors.clone().into());
     sw.set_i18n_appbar_label(s.appbar_label.clone().into());
     sw.set_i18n_appbar_desc(s.appbar_desc.clone().into());
     sw.set_i18n_always_top_label(s.always_top_label.clone().into());
@@ -239,6 +238,8 @@ fn apply_locale_to_settings(sw: &SettingsWindow, s: &i18n::I18nStrings) {
     sw.set_i18n_enable_cpu_desc(s.enable_cpu_desc.clone().into());
     sw.set_i18n_show_cores_label(s.show_cores_label.clone().into());
     sw.set_i18n_show_cores_desc(s.show_cores_desc.clone().into());
+    sw.set_i18n_cpu_alert_temp_label(s.cpu_alert_temp_label.clone().into());
+    sw.set_i18n_cpu_alert_temp_desc(s.cpu_alert_temp_desc.clone().into());
     sw.set_i18n_pawnio_label(s.pawnio_label.clone().into());
     sw.set_i18n_pawnio_desc(s.pawnio_desc.clone().into());
     sw.set_i18n_btn_setup_pawnio(s.btn_setup_pawnio.clone().into());
@@ -246,6 +247,8 @@ fn apply_locale_to_settings(sw: &SettingsWindow, s: &i18n::I18nStrings) {
     sw.set_i18n_enable_ram_desc(s.enable_ram_desc.clone().into());
     sw.set_i18n_enable_gpu_label(s.enable_gpu_label.clone().into());
     sw.set_i18n_enable_gpu_desc(s.enable_gpu_desc.clone().into());
+    sw.set_i18n_gpu_alert_temp_label(s.gpu_alert_temp_label.clone().into());
+    sw.set_i18n_gpu_alert_temp_desc(s.gpu_alert_temp_desc.clone().into());
     sw.set_i18n_enable_disks_label(s.enable_disks_label.clone().into());
     sw.set_i18n_enable_disks_desc(s.enable_disks_desc.clone().into());
     sw.set_i18n_show_all_disks_label(s.show_all_disks_label.clone().into());
@@ -269,14 +272,58 @@ fn apply_locale_to_settings(sw: &SettingsWindow, s: &i18n::I18nStrings) {
     sw.set_i18n_btn_save(s.btn_save.clone().into());
 }
 
-fn populate_settings_ui(sw: &SettingsWindow, cfg: &AppConfig, monitor_count: usize) {
+fn compute_visible_modules(cfg: &AppConfig, gpu_detected: bool) -> Vec<String> {
+    config::normalize_module_order(&cfg.module_order)
+        .into_iter()
+        .filter(|m| match m.as_str() {
+            "cpu" => cfg.enable_cpu,
+            "ram" => cfg.enable_ram,
+            "gpu" => cfg.enable_gpu && gpu_detected,
+            "disks" => cfg.enable_disks,
+            "network" => cfg.enable_network,
+            _ => false,
+        })
+        .collect()
+}
+
+fn sync_visible_modules(models: &PersistentModels, cfg: &AppConfig, gpu_detected: bool) {
+    let list: Vec<slint::SharedString> = compute_visible_modules(cfg, gpu_detected)
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    sync_vec_model(&models.visible_modules, list);
+}
+
+fn refresh_monitors_list(
+    monitors: &Rc<RefCell<Vec<monitor::MonitorDevice>>>,
+    ui: Option<&AppWindow>,
+) {
+    let updated = list_monitors_for_window(ui.map(|u| u.window()));
+    if !updated.is_empty() {
+        *monitors.borrow_mut() = updated;
+    }
+}
+
+fn set_slint_string_list(items: &[String]) -> ModelRc<slint::SharedString> {
+    let vec: Vec<slint::SharedString> = items.iter().map(|s| s.clone().into()).collect();
+    ModelRc::from(Rc::new(VecModel::from(vec)))
+}
+
+fn populate_settings_ui(
+    sw: &SettingsWindow,
+    cfg: &AppConfig,
+    monitors: &[monitor::MonitorDevice],
+) {
     sw.set_culture(cfg.culture.clone().into());
     let strings = i18n::load_locale(&cfg.culture);
     apply_locale_to_settings(sw, &strings);
 
     sw.set_dock_right(cfg.is_dock_right());
-    sw.set_monitor_idx(cfg.screen_index as i32);
-    sw.set_monitor_count(monitor_count as i32);
+    let labels = monitor::build_monitor_labels(monitors, &strings.monitor_primary_tag);
+    let resolved_idx = monitor::resolve_monitor_index(monitors, &cfg.screen_id, cfg.screen_index);
+    sw.set_monitor_count(monitors.len() as i32);
+    sw.set_monitor_names(set_slint_string_list(&labels));
+    sw.set_monitor_idx(resolved_idx as i32);
     sw.set_use_app_bar(cfg.use_app_bar);
     sw.set_always_top(cfg.always_top);
     sw.set_run_at_startup(cfg.run_at_startup);
@@ -297,6 +344,16 @@ fn populate_settings_ui(sw: &SettingsWindow, cfg: &AppConfig, monitor_count: usi
     sw.set_clock_24hr(cfg.clock_24hr);
     sw.set_alert_blink(cfg.alert_blink);
 
+    let normalized_order = config::normalize_module_order(&cfg.module_order);
+    sw.set_module_order(set_slint_string_list(&normalized_order));
+    sw.set_cpu_alert_temp(
+        cfg.cpu_alert_temp
+            .clamp(config::MIN_ALERT_TEMP_C, config::MAX_ALERT_TEMP_C) as i32,
+    );
+    sw.set_gpu_alert_temp(
+        cfg.gpu_alert_temp
+            .clamp(config::MIN_ALERT_TEMP_C, config::MAX_ALERT_TEMP_C) as i32,
+    );
     sw.set_enable_cpu(cfg.enable_cpu);
     sw.set_show_cpu_cores(cfg.show_cpu_cores);
     sw.set_show_pawnio_setup(cfg!(target_os = "windows"));
@@ -319,12 +376,12 @@ enum TelemetryControl {
 }
 
 fn sync_monitor_height(ui: &AppWindow, monitors: &[monitor::MonitorDevice], screen_index: usize) {
-    let target_h = if screen_index < monitors.len() {
-        monitors[screen_index].work_height
-    } else {
-        monitors.first().map(|m| m.work_height).unwrap_or(1080)
-    };
-    let scale = ui.window().scale_factor();
+    let mon = monitors.get(screen_index).or_else(|| monitors.first());
+    let target_h = mon.map(|m| m.work_height).unwrap_or(1080);
+    let scale = mon
+        .map(|m| m.scale_factor)
+        .filter(|&s| s > 0.0 && s.is_finite())
+        .unwrap_or_else(|| ui.window().scale_factor());
     let logical_h = if scale > 0.0 { target_h as f32 / scale } else { target_h as f32 };
     ui.set_sidebar_height_px(logical_h);
 }
@@ -339,9 +396,20 @@ fn apply_settings_to_app(
     hwnd_raw: isize,
     monitors: &[monitor::MonitorDevice],
     ctrl_tx: &std::sync::mpsc::Sender<TelemetryControl>,
+    models: &PersistentModels,
 ) {
+    let sel_idx = if monitors.is_empty() {
+        0
+    } else {
+        (sw.get_monitor_idx().max(0) as usize).min(monitors.len() - 1)
+    };
+    let selected_id = monitors
+        .get(sel_idx)
+        .map(|m| m.id.clone())
+        .unwrap_or_default();
+
     let edge_changed = cfg.is_dock_right() != sw.get_dock_right();
-    let monitor_changed = cfg.screen_index != (sw.get_monitor_idx().max(0) as usize);
+    let monitor_changed = cfg.screen_index != sel_idx || cfg.screen_id != selected_id;
     let width_changed = cfg.sidebar_width != (sw.get_sidebar_width().clamp(180, 360) as u32);
     let appbar_changed = cfg.use_app_bar != sw.get_use_app_bar();
     let always_top_changed = cfg.always_top != sw.get_always_top();
@@ -349,7 +417,8 @@ fn apply_settings_to_app(
     let tray_changed = cfg.show_tray_icon != sw.get_show_tray_icon();
 
     cfg.set_dock_right(sw.get_dock_right());
-    cfg.screen_index = sw.get_monitor_idx().max(0) as usize;
+    cfg.screen_index = sel_idx;
+    cfg.screen_id = selected_id;
     cfg.use_app_bar = sw.get_use_app_bar();
     cfg.always_top = sw.get_always_top();
     cfg.run_at_startup = sw.get_run_at_startup();
@@ -371,6 +440,16 @@ fn apply_settings_to_app(
     cfg.clock_24hr = sw.get_clock_24hr();
     cfg.alert_blink = sw.get_alert_blink();
 
+    let staged_order_model = sw.get_module_order();
+    let staged_order: Vec<String> = (0..staged_order_model.row_count())
+        .filter_map(|i| staged_order_model.row_data(i).map(|s| s.to_string()))
+        .collect();
+    cfg.module_order = config::normalize_module_order(&staged_order);
+    cfg.cpu_alert_temp = (sw.get_cpu_alert_temp().max(0) as u32)
+        .clamp(config::MIN_ALERT_TEMP_C, config::MAX_ALERT_TEMP_C);
+    cfg.gpu_alert_temp = (sw.get_gpu_alert_temp().max(0) as u32)
+        .clamp(config::MIN_ALERT_TEMP_C, config::MAX_ALERT_TEMP_C);
+
     cfg.enable_cpu = sw.get_enable_cpu();
     cfg.show_cpu_cores = sw.get_show_cpu_cores();
     cfg.enable_ram = sw.get_enable_ram();
@@ -390,6 +469,8 @@ fn apply_settings_to_app(
     // Atualiza a janela principal do Slint
     ui.set_is_docked_right(cfg.is_dock_right());
     ui.set_is_appbar(cfg.use_app_bar);
+    ui.set_cpu_alert_temp(cfg.cpu_alert_temp as f32);
+    ui.set_gpu_alert_temp(cfg.gpu_alert_temp as f32);
     ui.set_enable_cpu(cfg.enable_cpu);
     ui.set_show_cpu_cores(cfg.show_cpu_cores);
     ui.set_enable_ram(cfg.enable_ram);
@@ -405,6 +486,7 @@ fn apply_settings_to_app(
     ui.set_bg_opacity_val(cfg.bg_opacity);
     ui.set_alert_blink_enabled(cfg.alert_blink);
     ui.set_text_align_right(cfg.text_align.eq_ignore_ascii_case("Right"));
+    sync_visible_modules(models, cfg, ui.get_gpu_detected());
 
     sync_monitor_height(ui, monitors, cfg.screen_index);
     ui.window().request_redraw();
@@ -543,6 +625,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
+    let models = PersistentModels::attach(&ui);
+
     // Propriedades iniciais da UI Principal
     {
         let cfg = config.borrow();
@@ -553,6 +637,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         ui.set_is_docked_right(cfg.is_dock_right());
         ui.set_is_appbar(cfg.use_app_bar);
+        ui.set_cpu_alert_temp(cfg.cpu_alert_temp as f32);
+        ui.set_gpu_alert_temp(cfg.gpu_alert_temp as f32);
         ui.set_enable_cpu(cfg.enable_cpu);
         ui.set_show_cpu_cores(cfg.show_cpu_cores);
         ui.set_enable_ram(cfg.enable_ram);
@@ -568,6 +654,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui.set_bg_opacity_val(cfg.bg_opacity);
         ui.set_alert_blink_enabled(cfg.alert_blink);
         ui.set_text_align_right(cfg.text_align.eq_ignore_ascii_case("Right"));
+        sync_visible_modules(&models, &cfg, ui.get_gpu_detected());
     }
 
     log_msg("4. Inicializando thread de telemetria isolada em background (MTA)...");
@@ -617,15 +704,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let target_monitor = {
         let mons = monitors.borrow();
         let cfg = config.borrow();
-        if cfg.screen_index < mons.len() {
-            mons[cfg.screen_index].clone()
-        } else {
-            mons[0].clone()
-        }
+        let idx = monitor::resolve_monitor_index(&mons, &cfg.screen_id, cfg.screen_index);
+        mons[idx].clone()
     };
 
     {
-        let scale = ui.window().scale_factor();
+        let scale = if target_monitor.scale_factor > 0.0 && target_monitor.scale_factor.is_finite() {
+            target_monitor.scale_factor
+        } else {
+            ui.window().scale_factor()
+        };
         let logical_h = if scale > 0.0 { target_monitor.work_height as f32 / scale } else { target_monitor.work_height as f32 };
         ui.set_sidebar_height_px(logical_h);
         tray::win32::set_always_top_state(config.borrow().always_top);
@@ -737,11 +825,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let settings_weak = settings_ui.as_weak();
     let config_for_settings = config.clone();
     let monitors_for_settings = monitors.clone();
+    let ui_for_settings = ui.as_weak();
     ui.on_request_open_settings(move || {
         if let Some(sw) = settings_weak.upgrade() {
+            let ui_opt = ui_for_settings.upgrade();
+            refresh_monitors_list(&monitors_for_settings, ui_opt.as_ref());
             let cfg = config_for_settings.borrow();
-            let count = monitors_for_settings.borrow().len();
-            populate_settings_ui(&sw, &cfg, count);
+            let mons = monitors_for_settings.borrow();
+            populate_settings_ui(&sw, &cfg, &mons);
             let _ = sw.show();
         }
     });
@@ -767,17 +858,87 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let settings_weak_culture = settings_ui.as_weak();
     let ui_weak_culture = ui.as_weak();
+    let monitors_culture = monitors.clone();
     settings_ui.on_culture_changed(move |new_culture| {
         let culture_str = new_culture.to_string();
         tray::win32::set_tray_culture(&culture_str);
         let strings = i18n::load_locale(&culture_str);
         if let Some(sw) = settings_weak_culture.upgrade() {
             apply_locale_to_settings(&sw, &strings);
+            let current_idx = sw.get_monitor_idx();
+            let mons = monitors_culture.borrow();
+            let labels = monitor::build_monitor_labels(&mons, &strings.monitor_primary_tag);
+            sw.set_monitor_names(set_slint_string_list(&labels));
+            let clamped = if mons.is_empty() {
+                0
+            } else {
+                current_idx.clamp(0, (mons.len() as i32) - 1)
+            };
+            sw.set_monitor_idx(clamped);
         }
         if let Some(ui) = ui_weak_culture.upgrade() {
             apply_locale_to_app(&ui, &strings);
         }
     });
+
+    {
+        let sw_up = settings_ui.as_weak();
+        settings_ui.on_request_move_module_up(move |mod_id| {
+            if let Some(sw) = sw_up.upgrade() {
+                let model = sw.get_module_order();
+                let mut order: Vec<String> = (0..model.row_count())
+                    .filter_map(|i| model.row_data(i).map(|s| s.to_string()))
+                    .collect();
+                if config::move_module_up(&mut order, &mod_id) {
+                    sw.set_module_order(set_slint_string_list(&order));
+                }
+            }
+        });
+
+        let sw_down = settings_ui.as_weak();
+        settings_ui.on_request_move_module_down(move |mod_id| {
+            if let Some(sw) = sw_down.upgrade() {
+                let model = sw.get_module_order();
+                let mut order: Vec<String> = (0..model.row_count())
+                    .filter_map(|i| model.row_data(i).map(|s| s.to_string()))
+                    .collect();
+                if config::move_module_down(&mut order, &mod_id) {
+                    sw.set_module_order(set_slint_string_list(&order));
+                }
+            }
+        });
+
+        let sw_refresh = settings_ui.as_weak();
+        let ui_refresh = ui.as_weak();
+        let mons_refresh = monitors.clone();
+        let cfg_refresh = config.clone();
+        settings_ui.on_request_refresh_monitors(move || {
+            if let Some(sw) = sw_refresh.upgrade() {
+                let prev_idx = sw.get_monitor_idx().max(0) as usize;
+                let prev_id = mons_refresh
+                    .borrow()
+                    .get(prev_idx)
+                    .map(|m| m.id.clone())
+                    .unwrap_or_default();
+                let ui_opt = ui_refresh.upgrade();
+                refresh_monitors_list(&mons_refresh, ui_opt.as_ref());
+
+                let mons = mons_refresh.borrow();
+                let culture = sw.get_culture().to_string();
+                let strings = i18n::load_locale(&culture);
+                let labels = monitor::build_monitor_labels(&mons, &strings.monitor_primary_tag);
+                let cfg = cfg_refresh.borrow();
+                let resolved_idx = if !prev_id.is_empty() {
+                    monitor::resolve_monitor_index(&mons, &prev_id, cfg.screen_index)
+                } else {
+                    monitor::resolve_monitor_index(&mons, &cfg.screen_id, cfg.screen_index)
+                };
+                sw.set_monitor_count(mons.len() as i32);
+                sw.set_monitor_names(set_slint_string_list(&labels));
+                sw.set_monitor_idx(resolved_idx as i32);
+            }
+        });
+    }
 
     // APLICAR (em tempo real)
     let ctrl_apply = ctrl_tx.clone();
@@ -788,6 +949,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tray_apply = tray_holder.clone();
     let hwnd_apply = hwnd_holder.clone();
     let monitors_apply = monitors.clone();
+    let models_apply = models.clone();
     settings_ui.on_request_apply(move || {
         if let (Some(sw), Some(ui)) = (settings_weak_apply.upgrade(), ui_weak_apply.upgrade()) {
             let mut cfg = config_apply.borrow_mut();
@@ -804,6 +966,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     *hwnd_apply.borrow(),
                     &mons,
                     &ctrl_apply,
+                    &models_apply,
                 );
             }
         }
@@ -818,6 +981,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tray_save = tray_holder.clone();
     let hwnd_save = hwnd_holder.clone();
     let monitors_save = monitors.clone();
+    let models_save = models.clone();
     settings_ui.on_request_save(move || {
         if let (Some(sw), Some(ui)) = (settings_weak_save.upgrade(), ui_weak_save.upgrade()) {
             let mut cfg = config_save.borrow_mut();
@@ -834,6 +998,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     *hwnd_save.borrow(),
                     &mons,
                     &ctrl_save,
+                    &models_save,
                 );
             }
             let _ = sw.hide();
@@ -884,7 +1049,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ui_weak_timer = ui.as_weak();
     let settings_weak_timer = settings_ui.as_weak();
     let rx_ref = Rc::new(RefCell::new(rx));
-    let models = PersistentModels::attach(&ui);
+    let models_timer = models.clone();
     let config_poll = config.clone();
     let detected_poll = detected_names.clone();
     let is_vis_clone = is_visible.clone();
@@ -919,9 +1084,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                     if events.open_settings
                         && let Some(sw) = settings_weak_timer.upgrade() {
+                            let ui_opt = ui_weak_timer.upgrade();
+                            refresh_monitors_list(&monitors_tray_list, ui_opt.as_ref());
                             let cfg = config_poll.borrow();
-                            let count = monitors_tray_list.borrow().len();
-                            populate_settings_ui(&sw, &cfg, count);
+                            let mons = monitors_tray_list.borrow();
+                            populate_settings_ui(&sw, &cfg, &mons);
                             let _ = sw.show();
                         }
 
@@ -940,20 +1107,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
 
                     if events.cycle_screen {
+                        let ui_opt = ui_weak_timer.upgrade();
+                        refresh_monitors_list(&monitors_tray_list, ui_opt.as_ref());
                         let mut cfg = config_poll.borrow_mut();
                         let mons = monitors_tray_list.borrow();
                         let count = mons.len();
                         if count > 0 {
-                            cfg.screen_index = (cfg.screen_index + 1) % count;
+                            let cur_idx = monitor::resolve_monitor_index(&mons, &cfg.screen_id, cfg.screen_index);
+                            let next_idx = (cur_idx + 1) % count;
+                            cfg.screen_index = next_idx;
+                            cfg.screen_id = mons[next_idx].id.clone();
                             let _ = cfg.save();
-                            if let Some(ui) = ui_weak_timer.upgrade() {
-                                sync_monitor_height(&ui, &mons, cfg.screen_index);
+                            if let Some(ui) = ui_opt.as_ref() {
+                                sync_monitor_height(ui, &mons, next_idx);
                             }
                             if let Ok(mut ab_guard) = appbar_tray.try_borrow_mut()
-                                && let Some(ab) = ab_guard.as_mut()
-                                    && cfg.screen_index < mons.len() {
-                                        ab.set_monitor(mons[cfg.screen_index].clone());
-                                    }
+                                && let Some(ab) = ab_guard.as_mut() {
+                                    ab.set_monitor(mons[next_idx].clone());
+                                }
+                        }
+                    }
+
+                    if events.display_changed {
+                        let ui_opt = ui_weak_timer.upgrade();
+                        refresh_monitors_list(&monitors_tray_list, ui_opt.as_ref());
+                        let mut cfg = config_poll.borrow_mut();
+                        let mons = monitors_tray_list.borrow();
+                        if !mons.is_empty() {
+                            let idx = monitor::resolve_monitor_index(&mons, &cfg.screen_id, cfg.screen_index);
+                            if cfg.screen_index != idx {
+                                cfg.screen_index = idx;
+                                let _ = cfg.save();
+                            }
+                            if let Some(ui) = ui_opt.as_ref() {
+                                sync_monitor_height(ui, &mons, idx);
+                            }
+                            if let Ok(mut ab_guard) = appbar_tray.try_borrow_mut()
+                                && let Some(ab) = ab_guard.as_mut() {
+                                    ab.set_monitor(mons[idx].clone());
+                                }
                         }
                     }
 
@@ -1023,7 +1215,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     if let Some(snap) = latest_snap {
                         *last_cpu_temp_timer.borrow_mut() = snap.cpu.temperature_c;
-                        apply_snapshot(&ui, snap, &cfg, &detected_poll, &models);
+                        apply_snapshot(&ui, snap, &cfg, &detected_poll, &models_timer);
                     }
                 }
             }
@@ -1120,16 +1312,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
 
                 let cfg = config_ref.borrow();
-                let active_monitor = {
+                let (resolved_idx, active_monitor) = {
                     let mons = monitors_init.borrow();
-                    if cfg.screen_index < mons.len() {
-                        mons[cfg.screen_index].clone()
-                    } else {
-                        mons.first().cloned().unwrap_or_else(|| target_monitor.clone())
-                    }
+                    let idx = monitor::resolve_monitor_index(&mons, &cfg.screen_id, cfg.screen_index);
+                    let mon = mons.get(idx).cloned().unwrap_or_else(|| target_monitor.clone());
+                    (idx, mon)
                 };
                 if let Some(ui) = ui_opt.as_ref() {
-                    sync_monitor_height(ui, &monitors_init.borrow(), cfg.screen_index);
+                    sync_monitor_height(ui, &monitors_init.borrow(), resolved_idx);
                 }
 
                 if cfg.show_tray_icon {
@@ -1320,7 +1510,9 @@ fn format_temp_c(temp: Option<f32>) -> (f32, String) {
     }
 }
 
+#[derive(Clone)]
 struct PersistentModels {
+    visible_modules: Rc<VecModel<slint::SharedString>>,
     cpu_history: Rc<VecModel<f32>>,
     cpu_core_loads: Rc<VecModel<f32>>,
     ram_history: Rc<VecModel<f32>>,
@@ -1332,6 +1524,7 @@ struct PersistentModels {
 impl PersistentModels {
     fn attach(ui: &AppWindow) -> Self {
         let models = Self {
+            visible_modules: Rc::new(VecModel::default()),
             cpu_history: Rc::new(VecModel::default()),
             cpu_core_loads: Rc::new(VecModel::default()),
             ram_history: Rc::new(VecModel::default()),
@@ -1339,6 +1532,7 @@ impl PersistentModels {
             disks_list: Rc::new(VecModel::default()),
             net_history: Rc::new(VecModel::default()),
         };
+        ui.set_visible_modules(ModelRc::from(models.visible_modules.clone()));
         ui.set_cpu_history(ModelRc::from(models.cpu_history.clone()));
         ui.set_cpu_core_loads(ModelRc::from(models.cpu_core_loads.clone()));
         ui.set_ram_history(ModelRc::from(models.ram_history.clone()));
@@ -1405,7 +1599,11 @@ fn apply_snapshot(
     sync_vec_model(&models.ram_history, snap.mem.history);
 
     // GPU
+    let prev_gpu_detected = ui.get_gpu_detected();
     ui.set_gpu_detected(snap.gpu.detected);
+    if prev_gpu_detected != snap.gpu.detected {
+        sync_visible_modules(models, cfg, snap.gpu.detected);
+    }
     if snap.gpu.detected {
         ui.set_gpu_name(resolve_display_name(&cfg.custom_gpu_name, &snap.gpu.name).into());
         let gpu_usage_val = snap.gpu.usage.unwrap_or(0.0);
@@ -1586,5 +1784,35 @@ mod tests {
             Some(":0"),
             Some("wayland")
         ));
+    }
+
+    #[test]
+    fn compute_visible_modules_respects_custom_order_and_flags() {
+        let mut cfg = AppConfig {
+            module_order: vec![
+                "network".to_string(),
+                "gpu".to_string(),
+                "cpu".to_string(),
+                "ram".to_string(),
+                "disks".to_string(),
+            ],
+            enable_ram: false,
+            ..Default::default()
+        };
+
+        assert_eq!(
+            compute_visible_modules(&cfg, true),
+            vec!["network", "gpu", "cpu", "disks"]
+        );
+        // GPU hidden when no GPU detected
+        assert_eq!(
+            compute_visible_modules(&cfg, false),
+            vec!["network", "cpu", "disks"]
+        );
+        cfg.enable_gpu = false;
+        assert_eq!(
+            compute_visible_modules(&cfg, true),
+            vec!["network", "cpu", "disks"]
+        );
     }
 }

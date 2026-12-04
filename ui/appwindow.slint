@@ -308,6 +308,9 @@ export component AppWindow inherits Window {
     in-out property <string> i18n_hotkey_hint: "ZenithBar • Ctrl+Shift+S";
 
     // Telemetria modular e preferências visuais
+    in-out property <[string]> visible_modules: ["cpu", "ram", "gpu", "disks", "network"];
+    in-out property <float> cpu_alert_temp: 80.0;
+    in-out property <float> gpu_alert_temp: 80.0;
     in-out property <bool> enable_cpu: true;
     in-out property <bool> show_cpu_cores: true;
     in-out property <bool> enable_ram: true;
@@ -518,12 +521,16 @@ export component AppWindow inherits Window {
                 spacing: 6px;
                 alignment: start;
 
+                for mod_id in root.visible_modules : VerticalLayout {
+                    spacing: 0px;
+                    padding: 0px;
+
                 // CPU Section with Per-Core Grid & Threshold Alert
-                if root.enable_cpu : MetricSection {
+                if mod_id == "cpu" : MetricSection {
                     title: root.i18n_cpu_title;
                     icon_source: @image-url("../assets/icons/cpu.svg");
                     accent_color: #38bdf8;
-                    alert_active: root.alert_blink_enabled && (root.cpu_usage > 0.85 || root.cpu_temp_val > 80.0);
+                    alert_active: root.alert_blink_enabled && (root.cpu_usage > 0.85 || (root.cpu_temp_val > 0.0 && root.cpu_temp_val >= root.cpu_alert_temp));
 
                     EditableLabel {
                         text: root.cpu_name;
@@ -555,7 +562,7 @@ export component AppWindow inherits Window {
                                 text: root.cpu_temp_str;
                                 font-size: 10px;
                                 font-weight: 700;
-                                color: (root.alert_blink_enabled && root.cpu_temp_val > 80.0) ? #ef4444 : #f1f5f9;
+                                color: (root.alert_blink_enabled && root.cpu_temp_val > 0.0 && root.cpu_temp_val >= root.cpu_alert_temp) ? #ef4444 : #f1f5f9;
                             }
                         }
                         HorizontalLayout {
@@ -623,7 +630,7 @@ export component AppWindow inherits Window {
                 }
 
                 // RAM Section with Threshold Alert
-                if root.enable_ram : MetricSection {
+                if mod_id == "ram" : MetricSection {
                     title: root.i18n_ram_title;
                     icon_source: @image-url("../assets/icons/ram.svg");
                     accent_color: #a855f7;
@@ -659,11 +666,11 @@ export component AppWindow inherits Window {
                 }
 
                 // GPU Section with Threshold Alert
-                if (root.gpu_detected && root.enable_gpu) : MetricSection {
+                if mod_id == "gpu" : MetricSection {
                     title: root.i18n_gpu_title;
                     icon_source: @image-url("../assets/icons/gpu.svg");
                     accent_color: #10b981;
-                    alert_active: root.alert_blink_enabled && (root.gpu_usage > 0.85 || root.gpu_temp_val > 80.0);
+                    alert_active: root.alert_blink_enabled && (root.gpu_usage > 0.85 || (root.gpu_temp_val > 0.0 && root.gpu_temp_val >= root.gpu_alert_temp));
 
                     EditableLabel {
                         text: root.gpu_name;
@@ -695,7 +702,7 @@ export component AppWindow inherits Window {
                                 text: root.gpu_temp_str;
                                 font-size: 10px;
                                 font-weight: 700;
-                                color: (root.alert_blink_enabled && root.gpu_temp_val > 80.0) ? #ef4444 : #f1f5f9;
+                                color: (root.alert_blink_enabled && root.gpu_temp_val > 0.0 && root.gpu_temp_val >= root.gpu_alert_temp) ? #ef4444 : #f1f5f9;
                             }
                         }
                         HorizontalLayout {
@@ -751,7 +758,7 @@ export component AppWindow inherits Window {
                 }
 
                 // Storage Section (Supports Multi-Disk List or Primary View)
-                if root.enable_disks : MetricSection {
+                if mod_id == "disks" : MetricSection {
                     title: root.i18n_disks_title;
                     icon_source: @image-url("../assets/icons/disk.svg");
                     accent_color: #f59e0b;
@@ -836,7 +843,7 @@ export component AppWindow inherits Window {
                 }
 
                 // Network Section (Shows Local IP and External WAN IP)
-                if root.enable_network : MetricSection {
+                if mod_id == "network" : MetricSection {
                     title: root.i18n_network_title;
                     icon_source: @image-url("../assets/icons/network.svg");
                     accent_color: #f43f5e;
@@ -892,6 +899,7 @@ export component AppWindow inherits Window {
                         values: root.net_history;
                         line_color: #f43f5e;
                     }
+                }
                 }
             }
         }
