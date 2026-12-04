@@ -43,9 +43,16 @@ pub struct I18nStrings {
     pub dock_right: String,
     pub monitor_label: String,
     pub monitor_desc: String,
+    #[serde(default)]
     pub monitor_primary: String,
+    #[serde(default)]
     pub monitor_2: String,
+    #[serde(default)]
     pub monitor_3: String,
+    #[serde(default = "default_monitor_primary_tag")]
+    pub monitor_primary_tag: String,
+    #[serde(default = "default_btn_refresh_monitors")]
+    pub btn_refresh_monitors: String,
     pub appbar_label: String,
     pub appbar_desc: String,
     pub always_top_label: String,
@@ -90,10 +97,18 @@ pub struct I18nStrings {
     pub enable_cpu_desc: String,
     pub show_cores_label: String,
     pub show_cores_desc: String,
+    #[serde(default = "default_cpu_alert_temp_label")]
+    pub cpu_alert_temp_label: String,
+    #[serde(default = "default_cpu_alert_temp_desc")]
+    pub cpu_alert_temp_desc: String,
     pub enable_ram_label: String,
     pub enable_ram_desc: String,
     pub enable_gpu_label: String,
     pub enable_gpu_desc: String,
+    #[serde(default = "default_gpu_alert_temp_label")]
+    pub gpu_alert_temp_label: String,
+    #[serde(default = "default_gpu_alert_temp_desc")]
+    pub gpu_alert_temp_desc: String,
     pub enable_disks_label: String,
     pub enable_disks_desc: String,
     pub show_all_disks_label: String,
@@ -159,6 +174,24 @@ pub struct I18nStrings {
 
 fn default_usage_label() -> String {
     "uso".to_string()
+}
+fn default_monitor_primary_tag() -> String {
+    "Primary".to_string()
+}
+fn default_btn_refresh_monitors() -> String {
+    "Refresh".to_string()
+}
+fn default_cpu_alert_temp_label() -> String {
+    "  └ CPU Alert Temperature".to_string()
+}
+fn default_cpu_alert_temp_desc() -> String {
+    "Highlights CPU card in red at or above this temperature".to_string()
+}
+fn default_gpu_alert_temp_label() -> String {
+    "  └ GPU Alert Temperature".to_string()
+}
+fn default_gpu_alert_temp_desc() -> String {
+    "Highlights GPU card in red at or above this temperature".to_string()
 }
 fn default_pawnio_label() -> String {
     "  └ CPU Temperature Driver (PawnIO)".to_string()
@@ -306,6 +339,13 @@ mod tests {
             assert!(!s.pawnio_prompt_msg.is_empty(), "{loc} missing pawnio_prompt_msg");
             assert!(!s.pawnio_setup_ok.is_empty(), "{loc} missing pawnio_setup_ok");
             assert!(!s.pawnio_setup_err.is_empty(), "{loc} missing pawnio_setup_err");
+            assert!(!s.monitor_primary_tag.is_empty(), "{loc} missing monitor_primary_tag");
+            assert!(!s.btn_refresh_monitors.is_empty(), "{loc} missing btn_refresh_monitors");
+            assert!(!s.cpu_alert_temp_label.is_empty(), "{loc} missing cpu_alert_temp_label");
+            assert!(!s.cpu_alert_temp_desc.is_empty(), "{loc} missing cpu_alert_temp_desc");
+            assert!(!s.gpu_alert_temp_label.is_empty(), "{loc} missing gpu_alert_temp_label");
+            assert!(!s.gpu_alert_temp_desc.is_empty(), "{loc} missing gpu_alert_temp_desc");
+            assert!(!s.alert_blink_desc.contains("80°C"), "{loc} alert_blink_desc must not hardcode 80°C");
         }
     }
 }
