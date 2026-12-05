@@ -238,7 +238,7 @@ fn default_theme_auto() -> String { "Auto".to_string() }
 fn default_theme_dark() -> String { "Dark".to_string() }
 fn default_theme_light() -> String { "Light".to_string() }
 fn default_backdrop_label() -> String { "Window Backdrop (Windows 11)".to_string() }
-fn default_backdrop_desc() -> String { "Mica is lightest; Acrylic adds frosted blur; Solid is opaque".to_string() }
+fn default_backdrop_desc() -> String { "Acrylic keeps fixed frosted blur even unfocused; Mica follows active focus; Solid is opaque".to_string() }
 fn default_backdrop_mica() -> String { "Mica".to_string() }
 fn default_backdrop_acrylic() -> String { "Acrylic".to_string() }
 fn default_backdrop_solid() -> String { "Solid".to_string() }

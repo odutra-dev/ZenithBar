@@ -252,7 +252,7 @@ export component SettingsWindow inherits Window {
     in-out property <string> i18n_sidebar_width_label: "Sidebar Width";
     in-out property <string> i18n_sidebar_width_desc: "Custom width from 180px to 360px reserved on screen";
     in-out property <string> i18n_bg_opacity_label: "Acrylic Background Opacity";
-    in-out property <string> i18n_bg_opacity_desc: "Intensity of Fluent translucent glass effect";
+    in-out property <string> i18n_bg_opacity_desc: "Fixed transparency level (0% transparent to 100% opaque)";
     in-out property <string> i18n_text_align_label: "Text Alignment";
     in-out property <string> i18n_text_align_desc: "Orientation of texts and metrics in cards";
     in-out property <string> i18n_align_left: "Left";
@@ -328,7 +328,7 @@ export component SettingsWindow inherits Window {
     // Aba Estilo
     in-out property <string> theme_mode: "Dark";
     in-out property <bool> show_backdrop_setting: false;
-    in-out property <string> backdrop_mode: "Mica";
+    in-out property <string> backdrop_mode: "Acrylic";
     in-out property <bool> use_system_accent: false;
     in-out property <int> sidebar_width: 300;
     in-out property <float> bg_opacity: 0.95;
@@ -714,14 +714,14 @@ export component SettingsWindow inherits Window {
                             spacing: 6px;
                             alignment: center;
                             Button {
-                                text: root.backdrop_mode == "Mica" ? "✔ " + root.i18n_backdrop_mica : root.i18n_backdrop_mica;
-                                primary: root.backdrop_mode == "Mica";
-                                clicked => { root.backdrop_mode = "Mica"; }
-                            }
-                            Button {
                                 text: root.backdrop_mode == "Acrylic" ? "✔ " + root.i18n_backdrop_acrylic : root.i18n_backdrop_acrylic;
                                 primary: root.backdrop_mode == "Acrylic";
                                 clicked => { root.backdrop_mode = "Acrylic"; }
+                            }
+                            Button {
+                                text: root.backdrop_mode == "Mica" ? "✔ " + root.i18n_backdrop_mica : root.i18n_backdrop_mica;
+                                primary: root.backdrop_mode == "Mica";
+                                clicked => { root.backdrop_mode = "Mica"; }
                             }
                             Button {
                                 text: root.backdrop_mode == "Solid" ? "✔ " + root.i18n_backdrop_solid : root.i18n_backdrop_solid;
@@ -780,22 +780,34 @@ export component SettingsWindow inherits Window {
                         label: root.i18n_bg_opacity_label;
                         description: root.i18n_bg_opacity_desc;
                         HorizontalLayout {
-                            spacing: 6px;
+                            spacing: 8px;
                             alignment: center;
-                            Button {
-                                text: root.bg_opacity < 0.80 ? "✔ 75%" : "75%";
-                                primary: root.bg_opacity < 0.80;
-                                clicked => { root.bg_opacity = 0.75; }
+                            Text { text: "0%"; color: SettingsTheme.text_muted; font-size: 11px; vertical-alignment: center; }
+                            Slider {
+                                width: 170px;
+                                minimum: 0;
+                                maximum: 100;
+                                value: round(root.bg_opacity * 100);
+                                changed(val) => { root.bg_opacity = round(val) / 100.0; }
                             }
-                            Button {
-                                text: root.bg_opacity >= 0.80 && root.bg_opacity < 0.95 ? "✔ 88%" : "88%";
-                                primary: root.bg_opacity >= 0.80 && root.bg_opacity < 0.95;
-                                clicked => { root.bg_opacity = 0.88; }
-                            }
-                            Button {
-                                text: root.bg_opacity >= 0.95 ? "✔ 96%" : "96%";
-                                primary: root.bg_opacity >= 0.95;
-                                clicked => { root.bg_opacity = 0.96; }
+                            Text { text: "100%"; color: SettingsTheme.text_muted; font-size: 11px; vertical-alignment: center; }
+                            Rectangle {
+                                width: 58px;
+                                height: 26px;
+                                background: SettingsTheme.accent_soft;
+                                border-radius: 4px;
+                                border-width: 1px;
+                                border-color: SettingsTheme.accent_border;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: round(root.bg_opacity * 100) + "%";
+                                        color: SettingsTheme.accent;
+                                        font-size: 11px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                }
                             }
                         }
                     }

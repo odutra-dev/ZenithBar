@@ -207,7 +207,7 @@ fn default_module_order() -> Vec<String> {
 fn default_alert_temp() -> u32 { DEFAULT_ALERT_TEMP_C }
 fn default_renderer_mode() -> String { "Auto".to_string() }
 fn default_theme_mode() -> String { "Dark".to_string() }
-fn default_backdrop_mode() -> String { "Mica".to_string() }
+fn default_backdrop_mode() -> String { "Acrylic".to_string() }
 fn default_toggle_hotkey() -> String { "Ctrl+Shift+S".to_string() }
 fn default_empty_string() -> String { String::new() }
 
@@ -229,9 +229,17 @@ pub fn normalize_theme_mode(s: &str) -> String {
 
 pub fn normalize_backdrop_mode(s: &str) -> String {
     match s.trim().to_ascii_lowercase().as_str() {
-        "acrylic" => "Acrylic".to_string(),
+        "mica" => "Mica".to_string(),
         "solid" | "solido" | "sólido" => "Solid".to_string(),
-        _ => "Mica".to_string(),
+        _ => "Acrylic".to_string(),
+    }
+}
+
+pub fn normalize_bg_opacity(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        default_bg_opacity()
     }
 }
 
@@ -409,6 +417,7 @@ impl AppConfig {
                 cfg.renderer_mode = normalize_renderer_mode(&cfg.renderer_mode);
                 cfg.theme_mode = normalize_theme_mode(&cfg.theme_mode);
                 cfg.backdrop_mode = normalize_backdrop_mode(&cfg.backdrop_mode);
+                cfg.bg_opacity = normalize_bg_opacity(cfg.bg_opacity);
                 return (cfg, false);
             }
 
@@ -798,13 +807,13 @@ show_sparklines = false
         let default_cfg = AppConfig::default();
         assert_eq!(default_cfg.renderer_mode, "Auto");
         assert_eq!(default_cfg.theme_mode, "Dark");
-        assert_eq!(default_cfg.backdrop_mode, "Mica");
+        assert_eq!(default_cfg.backdrop_mode, "Acrylic");
         assert!(!default_cfg.use_system_accent);
 
         let serialized = serde_json::to_string(&default_cfg).unwrap();
         assert!(serialized.contains("\"RendererMode\":\"Auto\""));
         assert!(serialized.contains("\"ThemeMode\":\"Dark\""));
-        assert!(serialized.contains("\"BackdropMode\":\"Mica\""));
+        assert!(serialized.contains("\"BackdropMode\":\"Acrylic\""));
         assert!(serialized.contains("\"UseSystemAccent\":false"));
 
         fs::write(
@@ -813,6 +822,7 @@ show_sparklines = false
                 "RendererMode": "cpu",
                 "ThemeMode": "system",
                 "BackdropMode": "sólido",
+                "BgOpacity": 0.0,
                 "UseSystemAccent": true
             }"#,
         )
@@ -822,6 +832,7 @@ show_sparklines = false
         assert_eq!(loaded.renderer_mode, "Software");
         assert_eq!(loaded.theme_mode, "Auto");
         assert_eq!(loaded.backdrop_mode, "Solid");
+        assert_eq!(loaded.bg_opacity, 0.0);
         assert!(loaded.use_system_accent);
 
         fs::write(
@@ -830,6 +841,7 @@ show_sparklines = false
                 "RendererMode": "invalid-backend",
                 "ThemeMode": "neon",
                 "BackdropMode": "glass",
+                "BgOpacity": 1.8,
                 "UseSystemAccent": false
             }"#,
         )
@@ -838,8 +850,13 @@ show_sparklines = false
         let (fallback, _should_save_fallback) = AppConfig::load_from_paths(&cfg_path, None);
         assert_eq!(fallback.renderer_mode, "Auto");
         assert_eq!(fallback.theme_mode, "Dark");
-        assert_eq!(fallback.backdrop_mode, "Mica");
+        assert_eq!(fallback.backdrop_mode, "Acrylic");
+        assert_eq!(fallback.bg_opacity, 1.0);
         assert!(!fallback.use_system_accent);
+
+        assert_eq!(normalize_bg_opacity(-0.25), 0.0);
+        assert_eq!(normalize_bg_opacity(0.42), 0.42);
+        assert_eq!(normalize_bg_opacity(f32::NAN), 0.95);
 
         let _ = fs::remove_dir_all(&dir);
     }

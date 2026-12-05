@@ -27,9 +27,9 @@ pub enum BackdropMode {
 impl BackdropMode {
     pub fn from_str_lossy(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
-            "acrylic" => Self::Acrylic,
+            "mica" => Self::Mica,
             "solid" | "solido" | "sólido" => Self::Solid,
-            _ => Self::Mica,
+            _ => Self::Acrylic,
         }
     }
 }
@@ -291,7 +291,7 @@ pub fn build_palette_with(
     accent_rgb: Option<(u8, u8, u8)>,
 ) -> ThemePalette {
     let clamped_opacity = if bg_opacity.is_finite() {
-        bg_opacity.clamp(0.55, 1.0)
+        bg_opacity.clamp(0.0, 1.0)
     } else {
         0.95
     };
@@ -300,6 +300,10 @@ pub fn build_palette_with(
         BackdropMode::Mica | BackdropMode::Acrylic => clamped_opacity,
     };
     let win_alpha = (effective_opacity * 255.0).round().clamp(0.0, 255.0) as u8;
+    let dark_header_alpha = (effective_opacity * 224.0).round().clamp(0.0, 224.0) as u8;
+    let dark_card_alpha = (effective_opacity * 232.0).round().clamp(0.0, 232.0) as u8;
+    let light_header_alpha = (effective_opacity * 230.0).round().clamp(0.0, 230.0) as u8;
+    let light_card_alpha = (effective_opacity * 225.0).round().clamp(0.0, 225.0) as u8;
 
     let base_accent = accent_rgb.unwrap_or(if is_dark {
         (56, 189, 248) // #38bdf8
@@ -317,8 +321,8 @@ pub fn build_palette_with(
             is_dark: true,
             window_bg: Color::from_argb_u8(win_alpha, 15, 16, 21),
             settings_bg: Color::from_argb_u8(245, 17, 18, 24),
-            header_bg: Color::from_argb_u8(224, 24, 25, 34),
-            card_bg: Color::from_argb_u8(232, 26, 28, 36),
+            header_bg: Color::from_argb_u8(dark_header_alpha, 24, 25, 34),
+            card_bg: Color::from_argb_u8(dark_card_alpha, 26, 28, 36),
             card_border: Color::from_argb_u8(22, 255, 255, 255),
             subtle_bg: Color::from_argb_u8(16, 255, 255, 255),
             track_bg: Color::from_argb_u8(24, 255, 255, 255),
@@ -338,8 +342,8 @@ pub fn build_palette_with(
             is_dark: false,
             window_bg: Color::from_argb_u8(win_alpha, 243, 244, 248),
             settings_bg: Color::from_argb_u8(248, 245, 246, 250),
-            header_bg: Color::from_argb_u8(230, 255, 255, 255),
-            card_bg: Color::from_argb_u8(225, 255, 255, 255),
+            header_bg: Color::from_argb_u8(light_header_alpha, 255, 255, 255),
+            card_bg: Color::from_argb_u8(light_card_alpha, 255, 255, 255),
             card_border: Color::from_argb_u8(26, 15, 23, 42),
             subtle_bg: Color::from_argb_u8(14, 15, 23, 42),
             track_bg: Color::from_argb_u8(24, 15, 23, 42),
@@ -387,9 +391,9 @@ mod tests {
         assert_eq!(ThemeMode::from_str_lossy("claro"), ThemeMode::Light);
         assert_eq!(ThemeMode::from_str_lossy("unknown"), ThemeMode::Dark);
 
-        assert_eq!(BackdropMode::from_str_lossy("Acrylic"), BackdropMode::Acrylic);
+        assert_eq!(BackdropMode::from_str_lossy("Mica"), BackdropMode::Mica);
         assert_eq!(BackdropMode::from_str_lossy("sólido"), BackdropMode::Solid);
-        assert_eq!(BackdropMode::from_str_lossy("anything"), BackdropMode::Mica);
+        assert_eq!(BackdropMode::from_str_lossy("anything"), BackdropMode::Acrylic);
 
         assert_eq!(RendererMode::from_str_lossy("GPU"), RendererMode::Gpu);
         assert_eq!(RendererMode::from_str_lossy("cpu"), RendererMode::Software);
@@ -427,9 +431,21 @@ mod tests {
 
     #[test]
     fn build_palette_with_handles_solid_opacity_themes_and_contrast() {
-        let solid_dark = build_palette_with(true, BackdropMode::Solid, 0.75, None);
+        let solid_dark = build_palette_with(true, BackdropMode::Solid, 0.0, None);
         assert!(solid_dark.is_dark);
         assert_eq!((solid_dark.window_bg.as_argb_encoded() >> 24) as u8, 255);
+        assert_eq!((solid_dark.card_bg.as_argb_encoded() >> 24) as u8, 232);
+
+        let clear_acrylic = build_palette_with(true, BackdropMode::Acrylic, 0.0, None);
+        assert_eq!((clear_acrylic.window_bg.as_argb_encoded() >> 24) as u8, 0);
+        assert_eq!((clear_acrylic.header_bg.as_argb_encoded() >> 24) as u8, 0);
+        assert_eq!((clear_acrylic.card_bg.as_argb_encoded() >> 24) as u8, 0);
+
+        let half_acrylic = build_palette_with(true, BackdropMode::Acrylic, 0.5, None);
+        let half_win = (half_acrylic.window_bg.as_argb_encoded() >> 24) as u8;
+        let half_card = (half_acrylic.card_bg.as_argb_encoded() >> 24) as u8;
+        assert!((126..=129).contains(&half_win));
+        assert!((114..=118).contains(&half_card));
 
         let mica_light = build_palette_with(false, BackdropMode::Mica, 0.80, Some((255, 255, 255)));
         assert!(!mica_light.is_dark);

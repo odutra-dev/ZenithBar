@@ -548,7 +548,7 @@ fn apply_settings_to_app(
     cfg.backdrop_mode = config::normalize_backdrop_mode(&sw.get_backdrop_mode());
     cfg.use_system_accent = sw.get_use_system_accent();
     cfg.sidebar_width = sw.get_sidebar_width().clamp(180, 360) as u32;
-    cfg.bg_opacity = sw.get_bg_opacity();
+    cfg.bg_opacity = config::normalize_bg_opacity(sw.get_bg_opacity());
     cfg.text_align = if sw.get_text_align_right() { "Right".into() } else { "Left".into() };
     cfg.show_machine_name = sw.get_show_machine_name();
     cfg.show_clock = sw.get_show_clock();
@@ -1484,6 +1484,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             }
                         } else if !cfg.initially_hidden {
                             ab.update_position();
+                        }
+
+                        // Reaplica DWM/Acrylic após AppBarManager::apply_window_styles (SWP_FRAMECHANGED)
+                        // para garantir que margens DWM e transparência acrílica fixa não sejam resetadas.
+                        if let Some(ui) = ui_weak_init.upgrade() {
+                            apply_theme_to_app(&ui, &cfg, hwnd_isize);
+                        } else {
+                            let mode = theme::ThemeMode::from_str_lossy(&cfg.theme_mode);
+                            let backdrop = theme::BackdropMode::from_str_lossy(&cfg.backdrop_mode);
+                            let p = theme::build_palette(mode, backdrop, cfg.bg_opacity, cfg.use_system_accent);
+                            dwm::win32::apply_fluent_effects(hwnd_isize, &cfg.backdrop_mode, p.is_dark, false);
                         }
 
                         if cfg.initially_hidden {
