@@ -1,4 +1,5 @@
 import { Button, VerticalBox, HorizontalBox, ScrollView, Palette } from "std-widgets.slint";
+import { VectorIcon } from "icons.slint";
 import { SettingsWindow, SettingsTheme } from "settingswindow.slint";
 export { SettingsWindow, SettingsTheme }
 
@@ -202,7 +203,7 @@ component EditableLabel inherits Rectangle {
 
 component MetricSection inherits Rectangle {
     in property <string> title: "SECTION";
-    in property <image> icon_source;
+    in property <string> icon_name: "";
     in property <color> accent_color: #38bdf8;
     in property <bool> alert_active: false;
     in property <string> badge: "";
@@ -233,12 +234,13 @@ component MetricSection inherits Rectangle {
             HorizontalLayout {
                 spacing: 6px;
                 horizontal-stretch: 1;
-                Image {
-                    source: root.icon_source;
-                    width: 14px;
-                    height: 14px;
-                    colorize: root.alert_active ? #ef4444 : root.accent_color;
-                    vertical-alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    VectorIcon {
+                        icon_name: root.icon_name;
+                        size: 14px;
+                        icon_color: root.alert_active ? #ef4444 : root.accent_color;
+                    }
                 }
                 Text {
                     text: root.title;
@@ -490,13 +492,12 @@ export component AppWindow inherits Window {
                         height: 22px;
                         background: touch_settings.has-hover ? root.theme_track_bg : root.theme_subtle_bg;
                         border-radius: 4px;
-                        Image {
-                            source: @image-url("../assets/icons/settings.svg");
-                            width: 12px;
-                            height: 12px;
-                            colorize: touch_settings.has-hover ? root.theme_text_primary : root.theme_text_secondary;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                        VectorIcon {
+                            icon_name: "settings";
+                            size: 12px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon_color: touch_settings.has-hover ? root.theme_text_primary : root.theme_text_secondary;
                         }
                         touch_settings := TouchArea {
                             mouse-cursor: pointer;
@@ -511,14 +512,13 @@ export component AppWindow inherits Window {
                         background: touch_dock.has-hover ? root.theme_track_bg : root.theme_subtle_bg;
                         border-radius: 4px;
                         animate background { duration: 120ms; }
-                        Image {
-                            source: @image-url("../assets/icons/dock.svg");
-                            width: 12px;
-                            height: 12px;
-                            colorize: touch_dock.has-hover ? root.theme_text_primary : root.theme_text_secondary;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            animate colorize { duration: 120ms; }
+                        VectorIcon {
+                            icon_name: "dock";
+                            size: 12px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon_color: touch_dock.has-hover ? root.theme_text_primary : root.theme_text_secondary;
+                            animate icon_color { duration: 120ms; }
                         }
                         touch_dock := TouchArea {
                             mouse-cursor: pointer;
@@ -533,14 +533,13 @@ export component AppWindow inherits Window {
                         background: touch_hdr_hide.has-hover ? #ef444430 : root.theme_subtle_bg;
                         border-radius: 4px;
                         animate background { duration: 120ms; }
-                        Image {
-                            source: @image-url("../assets/icons/close.svg");
-                            width: 10px;
-                            height: 10px;
-                            colorize: touch_hdr_hide.has-hover ? #ef4444 : root.theme_text_secondary;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            animate colorize { duration: 120ms; }
+                        VectorIcon {
+                            icon_name: "close";
+                            size: 10px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon_color: touch_hdr_hide.has-hover ? #ef4444 : root.theme_text_secondary;
+                            animate icon_color { duration: 120ms; }
                         }
                         touch_hdr_hide := TouchArea {
                             mouse-cursor: pointer;
@@ -567,7 +566,7 @@ export component AppWindow inherits Window {
                 // CPU Section with Per-Core Grid & Threshold Alert
                 if mod_id == "cpu" : MetricSection {
                     title: root.i18n_cpu_title;
-                    icon_source: @image-url("../assets/icons/cpu.svg");
+                    icon_name: "cpu";
                     accent_color: root.theme_accent;
                     card_bg: root.theme_card_bg;
                     card_border: root.theme_card_border;
@@ -682,7 +681,7 @@ export component AppWindow inherits Window {
                 // RAM Section with Threshold Alert
                 if mod_id == "ram" : MetricSection {
                     title: root.i18n_ram_title;
-                    icon_source: @image-url("../assets/icons/ram.svg");
+                    icon_name: "ram";
                     accent_color: #a855f7;
                     card_bg: root.theme_card_bg;
                     card_border: root.theme_card_border;
@@ -726,7 +725,7 @@ export component AppWindow inherits Window {
                 // GPU Section with Threshold Alert
                 if mod_id == "gpu" : MetricSection {
                     title: root.i18n_gpu_title;
-                    icon_source: @image-url("../assets/icons/gpu.svg");
+                    icon_name: "gpu";
                     accent_color: #10b981;
                     card_bg: root.theme_card_bg;
                     card_border: root.theme_card_border;
@@ -829,7 +828,7 @@ export component AppWindow inherits Window {
                 // Storage Section (Supports Multi-Disk List or Primary View)
                 if mod_id == "disks" : MetricSection {
                     title: root.i18n_disks_title;
-                    icon_source: @image-url("../assets/icons/disk.svg");
+                    icon_name: "disk";
                     accent_color: #f59e0b;
                     card_bg: root.theme_card_bg;
                     card_border: root.theme_card_border;
@@ -922,7 +921,7 @@ export component AppWindow inherits Window {
                 // Network Section (Shows Local IP and External WAN IP)
                 if mod_id == "network" : MetricSection {
                     title: root.i18n_network_title;
-                    icon_source: @image-url("../assets/icons/network.svg");
+                    icon_name: "network";
                     accent_color: #f43f5e;
                     card_bg: root.theme_card_bg;
                     card_border: root.theme_card_border;
@@ -1041,14 +1040,13 @@ export component AppWindow inherits Window {
                         background: touch_hide.has-hover ? #ef444430 : root.theme_subtle_bg;
                         border-radius: 4px;
                         animate background { duration: 120ms; }
-                        Image {
-                            source: @image-url("../assets/icons/close.svg");
-                            width: 10px;
-                            height: 10px;
-                            colorize: touch_hide.has-hover ? #ef4444 : root.theme_text_muted;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            animate colorize { duration: 120ms; }
+                        VectorIcon {
+                            icon_name: "close";
+                            size: 10px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon_color: touch_hide.has-hover ? #ef4444 : root.theme_text_muted;
+                            animate icon_color { duration: 120ms; }
                         }
                         touch_hide := TouchArea {
                             mouse-cursor: pointer;

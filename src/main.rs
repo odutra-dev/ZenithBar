@@ -2034,4 +2034,46 @@ mod tests {
         assert!(should_pause_telemetry(true, true));
         assert!(should_pause_telemetry(false, true));
     }
+
+    #[test]
+    fn ui_icons_use_native_vector_paths_without_colorized_svg_images() {
+        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let app_slint = std::fs::read_to_string(manifest_dir.join("ui/appwindow.slint"))
+            .expect("ui/appwindow.slint must be readable");
+        let settings_slint = std::fs::read_to_string(manifest_dir.join("ui/settingswindow.slint"))
+            .expect("ui/settingswindow.slint must be readable");
+        let icons_slint = std::fs::read_to_string(manifest_dir.join("ui/icons.slint"))
+            .expect("ui/icons.slint must exist with native Slint Path icons");
+
+        for (name, content) in [
+            ("ui/appwindow.slint", &app_slint),
+            ("ui/settingswindow.slint", &settings_slint),
+            ("ui/icons.slint", &icons_slint),
+        ] {
+            assert!(
+                !content.contains(".svg"),
+                "{} must not load .svg via Image (use native VectorIcon Path to avoid renderer colorize clipping)",
+                name
+            );
+            assert!(
+                !content.contains("colorize:"),
+                "{} must not use Image colorize (triggers offscreen texture clipping in Slint)",
+                name
+            );
+        }
+
+        assert!(
+            icons_slint.contains("viewbox-width: 24") && icons_slint.contains("viewbox-height: 24"),
+            "ui/icons.slint must declare an explicit 24x24 viewbox for native Path icons"
+        );
+        for icon in [
+            "cpu", "ram", "gpu", "disk", "network", "settings", "dock", "close",
+        ] {
+            assert!(
+                icons_slint.contains(&format!("\"{}\"", icon)),
+                "ui/icons.slint must support icon '{}'",
+                icon
+            );
+        }
+    }
 }

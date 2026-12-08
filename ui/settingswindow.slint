@@ -1,4 +1,5 @@
 import { Button, CheckBox, ComboBox, Palette, ScrollView, Slider } from "std-widgets.slint";
+import { VectorIcon } from "icons.slint";
 
 export global SettingsTheme {
     in-out property <bool> is_dark: true;
@@ -109,7 +110,7 @@ component OrderButtons inherits HorizontalLayout {
 
 component TabButton inherits Rectangle {
     in property <string> title: "Tab";
-    in property <image> icon_source;
+    in property <string> icon_name: "";
     in property <bool> active: false;
     callback clicked();
 
@@ -128,11 +129,10 @@ component TabButton inherits Rectangle {
 
         VerticalLayout {
             alignment: center;
-            Image {
-                source: root.icon_source;
-                width: 15px;
-                height: 15px;
-                colorize: root.active ? SettingsTheme.accent : SettingsTheme.text_secondary;
+            VectorIcon {
+                icon_name: root.icon_name;
+                size: 15px;
+                icon_color: root.active ? SettingsTheme.accent : SettingsTheme.text_secondary;
             }
         }
 
@@ -399,31 +399,31 @@ export component SettingsWindow inherits Window {
 
             TabButton {
                 title: root.i18n_tab_general;
-                icon_source: @image-url("../assets/icons/settings.svg");
+                icon_name: "settings";
                 active: root.current_tab == 0;
                 clicked => { root.current_tab = 0; }
             }
             TabButton {
                 title: root.i18n_tab_advanced;
-                icon_source: @image-url("../assets/icons/cpu.svg");
+                icon_name: "cpu";
                 active: root.current_tab == 1;
                 clicked => { root.current_tab = 1; }
             }
             TabButton {
                 title: root.i18n_tab_style;
-                icon_source: @image-url("../assets/icons/dock.svg");
+                icon_name: "dock";
                 active: root.current_tab == 2;
                 clicked => { root.current_tab = 2; }
             }
             TabButton {
                 title: root.i18n_tab_monitors;
-                icon_source: @image-url("../assets/icons/gpu.svg");
+                icon_name: "gpu";
                 active: root.current_tab == 3;
                 clicked => { root.current_tab = 3; }
             }
             TabButton {
                 title: root.i18n_tab_hotkeys;
-                icon_source: @image-url("../assets/icons/network.svg");
+                icon_name: "network";
                 active: root.current_tab == 4;
                 clicked => { root.current_tab = 4; }
             }
