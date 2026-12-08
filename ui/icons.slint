@@ -130,4 +130,19 @@ export component VectorIcon inherits Rectangle {
         stroke-line-join: round;
         commands: "M 18 6 L 6 18 M 6 6 L 18 18";
     }
+
+    if root.icon_name == "refresh" : Path {
+        width: root.size;
+        height: root.size;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: transparent;
+        stroke: root.icon_color;
+        stroke-width: root.stroke_width;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: "M 21 12 A 9 9 0 1 1 18.36 5.64 L 21 8 M 21 3 V 8 H 16";
+    }
 }

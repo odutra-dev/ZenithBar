@@ -2164,7 +2164,7 @@ mod tests {
             "ui/icons.slint must declare an explicit 24x24 viewbox for native Path icons"
         );
         for icon in [
-            "cpu", "ram", "gpu", "disk", "network", "settings", "dock", "close",
+            "cpu", "ram", "gpu", "disk", "network", "settings", "dock", "close", "refresh",
         ] {
             assert!(
                 icons_slint.contains(&format!("\"{}\"", icon)),
@@ -2172,5 +2172,9 @@ mod tests {
                 icon
             );
         }
+        assert!(
+            !settings_slint.contains("↻"),
+            "ui/settingswindow.slint should use native VectorIcon 'refresh' instead of Unicode '↻'"
+        );
     }
 }

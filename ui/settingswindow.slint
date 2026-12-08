@@ -527,9 +527,41 @@ export component SettingsWindow inherits Window {
                                     }
                                 }
 
-                                Button {
-                                    text: "↻ " + root.i18n_btn_refresh_monitors;
-                                    clicked => { root.request_refresh_monitors(); }
+                                Rectangle {
+                                    height: 28px;
+                                    border-radius: 6px;
+                                    border-width: 1px;
+                                    border-color: refresh_mon_ta.has-hover ? SettingsTheme.accent_border : SettingsTheme.card_border;
+                                    background: refresh_mon_ta.has-hover ? SettingsTheme.accent_soft : SettingsTheme.subtle_bg;
+
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 6px;
+                                        alignment: center;
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            VectorIcon {
+                                                icon_name: "refresh";
+                                                size: 13px;
+                                                icon_color: refresh_mon_ta.has-hover ? SettingsTheme.accent : SettingsTheme.text_primary;
+                                            }
+                                        }
+
+                                        Text {
+                                            text: root.i18n_btn_refresh_monitors;
+                                            font-size: 12px;
+                                            font-weight: 500;
+                                            color: refresh_mon_ta.has-hover ? SettingsTheme.accent : SettingsTheme.text_primary;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    refresh_mon_ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.request_refresh_monitors(); }
+                                    }
                                 }
                             }
 
