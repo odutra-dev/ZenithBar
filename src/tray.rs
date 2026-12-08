@@ -38,9 +38,39 @@ pub fn is_backdrop_reapply_message(msg: u32, taskbar_created_msg: u32) -> bool {
     ) || (taskbar_created_msg != 0 && msg == taskbar_created_msg)
 }
 
+#[cfg(any(target_os = "windows", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FramelessMessageAction {
+    PassThrough,
+    Return(isize),
+    SanitizeStyle,
+}
+
+/// Suppresses Win32 non-client titlebar painting, white background erase flashes,
+/// and attempts by the windowing layer to re-introduce `WS_CAPTION`/`WS_THICKFRAME`
+/// on the frameless sidebar HWND.
+#[cfg(any(target_os = "windows", test))]
+pub fn resolve_frameless_message_action(msg: u32, _wparam: usize) -> FramelessMessageAction {
+    const WM_ERASEBKGND_ID: u32 = 0x0014;
+    const WM_STYLECHANGING_ID: u32 = 0x007C;
+    const WM_NCCALCSIZE_ID: u32 = 0x0083;
+    const WM_NCPAINT_ID: u32 = 0x0085;
+    const WM_NCACTIVATE_ID: u32 = 0x0086;
+
+    match msg {
+        WM_NCCALCSIZE_ID | WM_NCPAINT_ID => FramelessMessageAction::Return(0),
+        WM_NCACTIVATE_ID | WM_ERASEBKGND_ID => FramelessMessageAction::Return(1),
+        WM_STYLECHANGING_ID => FramelessMessageAction::SanitizeStyle,
+        _ => FramelessMessageAction::PassThrough,
+    }
+}
+
 #[cfg(target_os = "windows")]
 pub mod win32 {
-    use super::{is_backdrop_reapply_message, TrayEvents};
+    use super::{
+        is_backdrop_reapply_message, resolve_frameless_message_action, FramelessMessageAction,
+        TrayEvents,
+    };
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -53,10 +83,11 @@ pub mod win32 {
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetForegroundWindow,
         GetSystemMetrics, LoadIconW, LoadImageW, RegisterWindowMessageW, SetForegroundWindow,
-        SetWindowPos, TrackPopupMenuEx, HICON, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST,
-        IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, MF_SEPARATOR, MF_STRING,
-        SM_CXSMICON, SM_CYSMICON, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, TPM_BOTTOMALIGN,
-        TPM_RIGHTBUTTON, WM_APP, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WM_USER,
+        SetWindowPos, TrackPopupMenuEx, GWL_EXSTYLE, GWL_STYLE, HICON, HWND_BOTTOM,
+        HWND_NOTOPMOST, HWND_TOPMOST, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED,
+        MF_SEPARATOR, MF_STRING, SM_CXSMICON, SM_CYSMICON, STYLESTRUCT, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, TPM_BOTTOMALIGN, TPM_RIGHTBUTTON, WM_APP, WM_LBUTTONDBLCLK,
+        WM_LBUTTONUP, WM_RBUTTONUP, WM_USER,
     };
 
     pub const WM_APPBAR_CALLBACK: u32 = WM_USER + 102;
@@ -122,6 +153,7 @@ pub mod win32 {
     pub struct TrayIcon {
         hwnd: HWND,
         is_added: bool,
+        subclassed: bool,
     }
 
     impl TrayIcon {
@@ -129,6 +161,7 @@ pub mod win32 {
             Self {
                 hwnd: HWND(hwnd_raw as *mut _),
                 is_added: false,
+                subclassed: false,
             }
         }
 
@@ -183,23 +216,28 @@ pub mod win32 {
                 let res = Shell_NotifyIconW(NIM_ADD, &mut nid).as_bool();
                 self.is_added = res;
 
-                if self.is_added {
-                    let taskbar_msg = RegisterWindowMessageW(w!("TaskbarCreated"));
-                    TASKBAR_CREATED_MSG.store(taskbar_msg, Ordering::SeqCst);
-                    let _ = SetWindowSubclass(
-                        self.hwnd,
-                        Some(tray_subclass_proc),
-                        TRAY_SUBCLASS_ID,
-                        0,
-                    );
-                    // Register Global Hotkeys: Ctrl + Shift + S / E / M / R
-                    let _ = RegisterHotKey(self.hwnd, HOTKEY_TOGGLE_ID, 0x0006, 0x53);
-                    let _ = RegisterHotKey(self.hwnd, HOTKEY_EDGE_ID, 0x0006, 0x45);
-                    let _ = RegisterHotKey(self.hwnd, HOTKEY_SCREEN_ID, 0x0006, 0x4D);
-                    let _ = RegisterHotKey(self.hwnd, HOTKEY_APPBAR_ID, 0x0006, 0x52);
+                // Instala subclass mesmo se o Explorer ainda estiver subindo no boot,
+                // garantindo bloqueio de barra não-cliente e re-registro em TaskbarCreated.
+                let taskbar_msg = RegisterWindowMessageW(w!("TaskbarCreated"));
+                TASKBAR_CREATED_MSG.store(taskbar_msg, Ordering::SeqCst);
+                if SetWindowSubclass(
+                    self.hwnd,
+                    Some(tray_subclass_proc),
+                    TRAY_SUBCLASS_ID,
+                    0,
+                )
+                .as_bool()
+                {
+                    self.subclassed = true;
                 }
 
-                self.is_added
+                // Register Global Hotkeys: Ctrl + Shift + S / E / M / R
+                let _ = RegisterHotKey(self.hwnd, HOTKEY_TOGGLE_ID, 0x0006, 0x53);
+                let _ = RegisterHotKey(self.hwnd, HOTKEY_EDGE_ID, 0x0006, 0x45);
+                let _ = RegisterHotKey(self.hwnd, HOTKEY_SCREEN_ID, 0x0006, 0x4D);
+                let _ = RegisterHotKey(self.hwnd, HOTKEY_APPBAR_ID, 0x0006, 0x52);
+
+                self.is_added || self.subclassed
             }
         }
 
@@ -221,21 +259,31 @@ pub mod win32 {
 
         #[allow(dead_code)]
         pub fn remove(&mut self) {
-            if self.is_added && !self.hwnd.0.is_null() {
+            if !self.hwnd.0.is_null() {
                 unsafe {
-                    for id in [HOTKEY_TOGGLE_ID, HOTKEY_EDGE_ID, HOTKEY_SCREEN_ID, HOTKEY_APPBAR_ID] {
-                        let _ = UnregisterHotKey(self.hwnd, id);
+                    if self.is_added || self.subclassed {
+                        for id in
+                            [HOTKEY_TOGGLE_ID, HOTKEY_EDGE_ID, HOTKEY_SCREEN_ID, HOTKEY_APPBAR_ID]
+                        {
+                            let _ = UnregisterHotKey(self.hwnd, id);
+                        }
                     }
-                    let mut nid = NOTIFYICONDATAW {
-                        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
-                        hWnd: self.hwnd,
-                        uID: 1,
-                        ..Default::default()
-                    };
-                    let _ = Shell_NotifyIconW(NIM_DELETE, &mut nid);
-                    let _ = RemoveWindowSubclass(self.hwnd, Some(tray_subclass_proc), TRAY_SUBCLASS_ID);
+                    if self.is_added {
+                        let mut nid = NOTIFYICONDATAW {
+                            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+                            hWnd: self.hwnd,
+                            uID: 1,
+                            ..Default::default()
+                        };
+                        let _ = Shell_NotifyIconW(NIM_DELETE, &mut nid);
+                    }
+                    if self.subclassed {
+                        let _ =
+                            RemoveWindowSubclass(self.hwnd, Some(tray_subclass_proc), TRAY_SUBCLASS_ID);
+                    }
                 }
                 self.is_added = false;
+                self.subclassed = false;
             }
         }
     }
@@ -254,6 +302,24 @@ pub mod win32 {
         _uid_subclass: usize,
         _ref_data: usize,
     ) -> LRESULT {
+        match resolve_frameless_message_action(msg, wparam.0) {
+            FramelessMessageAction::Return(res) => return LRESULT(res),
+            FramelessMessageAction::SanitizeStyle => {
+                if lparam.0 != 0 {
+                    let style_struct = unsafe { &mut *(lparam.0 as *mut STYLESTRUCT) };
+                    let kind = wparam.0 as i32;
+                    if kind == GWL_STYLE.0 {
+                        style_struct.styleNew =
+                            crate::appbar::sanitize_frameless_style(style_struct.styleNew, false);
+                    } else if kind == GWL_EXSTYLE.0 {
+                        style_struct.styleNew =
+                            crate::appbar::sanitize_frameless_exstyle(style_struct.styleNew, None);
+                    }
+                }
+            }
+            FramelessMessageAction::PassThrough => {}
+        }
+
         if msg == WM_HOTKEY {
             match wparam.0 as i32 {
                 HOTKEY_TOGGLE_ID => SHOULD_TOGGLE_VISIBILITY.store(true, Ordering::SeqCst),
@@ -692,7 +758,10 @@ pub mod win32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_backdrop_reapply_message, should_demote_for_fullscreen};
+    use super::{
+        is_backdrop_reapply_message, resolve_frameless_message_action,
+        should_demote_for_fullscreen, FramelessMessageAction,
+    };
 
     #[test]
     fn fullscreen_demotes_only_when_same_monitor_and_valid_handles() {
@@ -713,5 +782,43 @@ mod tests {
         assert!(is_backdrop_reapply_message(TASKBAR_MSG, TASKBAR_MSG));
         assert!(!is_backdrop_reapply_message(0, 0));
         assert!(!is_backdrop_reapply_message(0x000F, TASKBAR_MSG)); // WM_PAINT
+    }
+
+    #[test]
+    fn frameless_message_action_suppresses_non_client_chrome_and_erase_flicker() {
+        // WM_NCCALCSIZE removes non-client titlebar height
+        assert_eq!(
+            resolve_frameless_message_action(0x0083, 1),
+            FramelessMessageAction::Return(0)
+        );
+        assert_eq!(
+            resolve_frameless_message_action(0x0083, 0),
+            FramelessMessageAction::Return(0)
+        );
+        // WM_NCPAINT prevents DefWindowProc from drawing classic white titlebar
+        assert_eq!(
+            resolve_frameless_message_action(0x0085, 0),
+            FramelessMessageAction::Return(0)
+        );
+        // WM_NCACTIVATE allows focus transition without painting classic caption
+        assert_eq!(
+            resolve_frameless_message_action(0x0086, 1),
+            FramelessMessageAction::Return(1)
+        );
+        // WM_ERASEBKGND prevents white GDI background flash on screen updates
+        assert_eq!(
+            resolve_frameless_message_action(0x0014, 0),
+            FramelessMessageAction::Return(1)
+        );
+        // WM_STYLECHANGING strips WS_CAPTION/WS_THICKFRAME before Windows applies them
+        assert_eq!(
+            resolve_frameless_message_action(0x007C, 0),
+            FramelessMessageAction::SanitizeStyle
+        );
+        // Normal paint / mouse messages pass through untouched
+        assert_eq!(
+            resolve_frameless_message_action(0x000F, 0),
+            FramelessMessageAction::PassThrough
+        );
     }
 }

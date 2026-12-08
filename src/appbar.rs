@@ -59,9 +59,43 @@ pub fn compute_x11_strut_partial(
     Some(strut)
 }
 
+#[cfg(any(target_os = "windows", test))]
+pub fn sanitize_frameless_style(style: u32, force_visible: bool) -> u32 {
+    // Strip WS_CAPTION (WS_BORDER | WS_DLGFRAME), WS_SYSMENU, WS_THICKFRAME,
+    // WS_MINIMIZEBOX, and WS_MAXIMIZEBOX so Windows never creates or paints a title bar.
+    const NON_CLIENT_STYLE_MASK: u32 = 0x00CF_0000;
+    const WS_POPUP_BIT: u32 = 0x8000_0000;
+    const WS_VISIBLE_BIT: u32 = 0x1000_0000;
+
+    let mut sanitized = (style & !NON_CLIENT_STYLE_MASK) | WS_POPUP_BIT;
+    if force_visible {
+        sanitized |= WS_VISIBLE_BIT;
+    }
+    sanitized
+}
+
+#[cfg(any(target_os = "windows", test))]
+pub fn sanitize_frameless_exstyle(exstyle: u32, click_through: Option<bool>) -> u32 {
+    // Strip WS_EX_APPWINDOW and non-client edge styles (DLGMODALFRAME, WINDOWEDGE,
+    // CLIENTEDGE, STATICEDGE) and enforce WS_EX_TOOLWINDOW.
+    const STRIP_EXSTYLE_MASK: u32 = 0x0004_0000 | 0x0000_0001 | 0x0000_0100 | 0x0000_0200 | 0x0002_0000;
+    const WS_EX_TOOLWINDOW_BIT: u32 = 0x0000_0080;
+    const WS_EX_TRANSPARENT_BIT: u32 = 0x0000_0020;
+
+    let mut sanitized = (exstyle & !STRIP_EXSTYLE_MASK) | WS_EX_TOOLWINDOW_BIT;
+    if let Some(enabled) = click_through {
+        if enabled {
+            sanitized |= WS_EX_TRANSPARENT_BIT;
+        } else {
+            sanitized &= !WS_EX_TRANSPARENT_BIT;
+        }
+    }
+    sanitized
+}
+
 #[cfg(target_os = "windows")]
 pub mod win32 {
-    use super::DockEdge;
+    use super::{sanitize_frameless_exstyle, sanitize_frameless_style, DockEdge};
     use crate::monitor::MonitorDevice;
     use windows::Win32::Foundation::{HWND, LPARAM, RECT};
     use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_EXCLUDED_FROM_PEEK};
@@ -72,12 +106,8 @@ pub mod win32 {
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
         GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_SHOWWINDOW,
-        SW_HIDE, SW_SHOW, WS_POPUP, WS_VISIBLE,
+        SW_HIDE, SW_SHOW,
     };
-
-    const WS_EX_TOOLWINDOW: isize = 0x00000080;
-    const WS_EX_APPWINDOW: isize = 0x00040000;
-    const WS_EX_TRANSPARENT: isize = 0x00000020;
 
     pub struct AppBarManager {
         hwnd: HWND,
@@ -117,20 +147,16 @@ pub mod win32 {
             }
 
             unsafe {
-                // 1. Remover borda/título da janela e garantir popup
-                let current_style = GetWindowLongPtrW(self.hwnd, GWL_STYLE);
-                let new_style = (current_style & !0x00CF0000) | (WS_POPUP.0 as isize) | (WS_VISIBLE.0 as isize);
+                // 1. Remover borda/título da janela e garantir popup sem chrome não-cliente
+                let current_style = GetWindowLongPtrW(self.hwnd, GWL_STYLE) as u32;
+                let new_style = sanitize_frameless_style(current_style, true) as isize;
                 SetWindowLongPtrW(self.hwnd, GWL_STYLE, new_style);
 
-                // 2. Ocultar COMPLETAMENTE da Barra de Tarefas e Alt+Tab:
-                //    Define WS_EX_TOOLWINDOW e remove WS_EX_APPWINDOW
-                let current_exstyle = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
-                let mut new_exstyle = (current_exstyle & !WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW;
-                if self.click_through {
-                    new_exstyle |= WS_EX_TRANSPARENT;
-                } else {
-                    new_exstyle &= !WS_EX_TRANSPARENT;
-                }
+                // 2. Ocultar COMPLETAMENTE da Barra de Tarefas e Alt+Tab e remover bordas não-cliente:
+                //    Define WS_EX_TOOLWINDOW e remove WS_EX_APPWINDOW + edge ex-styles
+                let current_exstyle = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE) as u32;
+                let new_exstyle =
+                    sanitize_frameless_exstyle(current_exstyle, Some(self.click_through)) as isize;
                 SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, new_exstyle);
 
                 // 3. Excluir do Aero Peek
@@ -328,7 +354,7 @@ pub mod win32 {
                 );
 
                 use windows::Win32::Graphics::Gdi::{InvalidateRect, UpdateWindow};
-                let _ = InvalidateRect(Some(self.hwnd), None, true);
+                let _ = InvalidateRect(Some(self.hwnd), None, false);
                 let _ = UpdateWindow(self.hwnd);
             }
         }
@@ -754,5 +780,32 @@ mod tests {
         let interior =
             compute_x11_strut_partial(DockEdge::Right, 2260, 32, 300, 1360, &primary, 4480);
         assert!(interior.is_none());
+    }
+
+    #[test]
+    fn sanitize_frameless_styles_strip_caption_and_non_client_edges() {
+        // WS_OVERLAPPEDWINDOW (0x00CF0000) includes WS_CAPTION, WS_SYSMENU, WS_THICKFRAME, MIN/MAX
+        let raw_style = 0x00CF_0000 | 0x0200_0000; // WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN
+        let sanitized_hidden = sanitize_frameless_style(raw_style, false);
+        assert_eq!(sanitized_hidden & 0x00CF_0000, 0);
+        assert_ne!(sanitized_hidden & 0x8000_0000, 0); // WS_POPUP
+        assert_eq!(sanitized_hidden & 0x1000_0000, 0); // WS_VISIBLE not forced
+        assert_ne!(sanitized_hidden & 0x0200_0000, 0); // preserves unrelated bits
+
+        let sanitized_visible = sanitize_frameless_style(raw_style, true);
+        assert_ne!(sanitized_visible & 0x1000_0000, 0); // WS_VISIBLE set
+
+        // ExStyle strips WS_EX_APPWINDOW and DLGMODALFRAME/WINDOWEDGE/CLIENTEDGE/STATICEDGE
+        let raw_ex = 0x0004_0000 | 0x0000_0001 | 0x0000_0100 | 0x0000_0200 | 0x0002_0000;
+        let ex_click = sanitize_frameless_exstyle(raw_ex, Some(true));
+        assert_eq!(ex_click & raw_ex, 0);
+        assert_ne!(ex_click & 0x0000_0080, 0); // WS_EX_TOOLWINDOW
+        assert_ne!(ex_click & 0x0000_0020, 0); // WS_EX_TRANSPARENT
+
+        let ex_no_click = sanitize_frameless_exstyle(ex_click, Some(false));
+        assert_eq!(ex_no_click & 0x0000_0020, 0);
+
+        let ex_preserve_transparent = sanitize_frameless_exstyle(ex_click, None);
+        assert_ne!(ex_preserve_transparent & 0x0000_0020, 0);
     }
 }
