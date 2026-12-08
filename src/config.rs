@@ -349,6 +349,26 @@ impl Default for AppConfig {
     }
 }
 
+pub fn resolve_portable_file_path(
+    exe_dir: Option<&Path>,
+    cwd_dir: Option<&Path>,
+    file_name: &str,
+) -> Option<PathBuf> {
+    if let Some(dir) = exe_dir {
+        let candidate = dir.join(file_name);
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+    if let Some(dir) = cwd_dir {
+        let candidate = dir.join(file_name);
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 impl AppConfig {
     pub fn is_dock_right(&self) -> bool {
         self.dock_edge.eq_ignore_ascii_case("Right")
@@ -363,10 +383,16 @@ impl AppConfig {
     }
 
     pub fn config_path() -> PathBuf {
-        let local = PathBuf::from("Settings.json");
-        if local.exists() {
-            return local;
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf));
+        let cwd_dir = std::env::current_dir().ok();
+        if let Some(portable) =
+            resolve_portable_file_path(exe_dir.as_deref(), cwd_dir.as_deref(), "Settings.json")
+        {
+            return portable;
         }
+        let local = PathBuf::from("Settings.json");
 
         // Tenta APPDATA / LOCALAPPDATA no Windows
         #[cfg(target_os = "windows")]
@@ -859,5 +885,36 @@ show_sparklines = false
         assert_eq!(normalize_bg_opacity(f32::NAN), 0.95);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn portable_config_prefers_exe_dir_when_cwd_differs_on_autostart() {
+        let exe_dir = unique_temp_dir("portable-exe");
+        let cwd_dir = unique_temp_dir("portable-cwd");
+        let exe_settings = exe_dir.join("Settings.json");
+        fs::write(&exe_settings, r#"{"BackdropMode":"Acrylic","BgOpacity":0.0}"#).unwrap();
+
+        // Simulates Windows Run autostart where CWD is System32 while Settings.json sits next to the exe
+        let resolved =
+            resolve_portable_file_path(Some(&exe_dir), Some(&cwd_dir), "Settings.json");
+        assert_eq!(resolved, Some(exe_settings.clone()));
+
+        // Falls back to CWD if exe_dir has no portable file
+        let cwd_settings = cwd_dir.join("Settings.json");
+        fs::write(&cwd_settings, r#"{"BackdropMode":"Mica"}"#).unwrap();
+        let _ = fs::remove_file(&exe_settings);
+        let fallback =
+            resolve_portable_file_path(Some(&exe_dir), Some(&cwd_dir), "Settings.json");
+        assert_eq!(fallback, Some(cwd_settings.clone()));
+
+        // Returns None when neither directory contains Settings.json
+        let _ = fs::remove_file(&cwd_settings);
+        assert_eq!(
+            resolve_portable_file_path(Some(&exe_dir), Some(&cwd_dir), "Settings.json"),
+            None
+        );
+
+        let _ = fs::remove_dir_all(&exe_dir);
+        let _ = fs::remove_dir_all(&cwd_dir);
     }
 }

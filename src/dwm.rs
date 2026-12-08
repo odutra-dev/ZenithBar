@@ -1,9 +1,57 @@
 #[cfg(any(target_os = "windows", test))]
+pub const BOOT_REAPPLY_DELAYS_MS: &[u64] = &[1000, 3000];
+
+#[cfg(any(target_os = "windows", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BackdropPolicy {
     pub dwm_backdrop_type: i32,
     pub use_acrylic_composition: bool,
     pub extend_frame: bool,
+}
+
+#[cfg(any(target_os = "windows", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackdropApplyStep {
+    ClearAccent,
+    ExtendFrame(bool),
+    SetSystemBackdrop(i32),
+    EnableAcrylic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BackdropApplyReport {
+    pub extend_frame_ok: bool,
+    pub system_backdrop_ok: bool,
+    pub accent_policy_ok: bool,
+}
+
+impl BackdropApplyReport {
+    #[cfg(any(not(target_os = "windows"), test))]
+    pub const fn all_succeeded() -> Self {
+        Self {
+            extend_frame_ok: true,
+            system_backdrop_ok: true,
+            accent_policy_ok: true,
+        }
+    }
+
+    pub fn failure_summary(&self) -> Option<String> {
+        let mut failed = Vec::new();
+        if !self.extend_frame_ok {
+            failed.push("DwmExtendFrameIntoClientArea");
+        }
+        if !self.system_backdrop_ok {
+            failed.push("DWMWA_SYSTEMBACKDROP_TYPE");
+        }
+        if !self.accent_policy_ok {
+            failed.push("SetWindowCompositionAttribute");
+        }
+        if failed.is_empty() {
+            None
+        } else {
+            Some(failed.join(", "))
+        }
+    }
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -32,6 +80,27 @@ pub fn resolve_backdrop_policy(backdrop: &str) -> BackdropPolicy {
     }
 }
 
+/// Returns the ordered DWM/WCA calls for the requested backdrop mode.
+/// For Mica and Solid, WCA accent is cleared *before* setting `DWMWA_SYSTEMBACKDROP_TYPE`
+/// so `ACCENT_DISABLED` never clobbers Windows 11 Mica composition.
+#[cfg(any(target_os = "windows", test))]
+pub fn resolve_backdrop_steps(backdrop: &str) -> [BackdropApplyStep; 3] {
+    let policy = resolve_backdrop_policy(backdrop);
+    if policy.use_acrylic_composition {
+        [
+            BackdropApplyStep::ExtendFrame(policy.extend_frame),
+            BackdropApplyStep::SetSystemBackdrop(policy.dwm_backdrop_type),
+            BackdropApplyStep::EnableAcrylic,
+        ]
+    } else {
+        [
+            BackdropApplyStep::ClearAccent,
+            BackdropApplyStep::ExtendFrame(policy.extend_frame),
+            BackdropApplyStep::SetSystemBackdrop(policy.dwm_backdrop_type),
+        ]
+    }
+}
+
 /// Returns the ABGR tint passed to `ACCENT_ENABLE_ACRYLICBLURBEHIND`.
 /// Uses minimal non-zero alpha (`0x01`) so DWM keeps the frosted blur active regardless
 /// of window focus while Slint's `window_bg` alpha controls the exact 0–100% tint opacity
@@ -48,7 +117,9 @@ pub fn acrylic_gradient_color(dark_mode: bool) -> u32 {
 
 #[cfg(target_os = "windows")]
 pub mod win32 {
-    use super::{acrylic_gradient_color, resolve_backdrop_policy};
+    use super::{
+        acrylic_gradient_color, resolve_backdrop_steps, BackdropApplyReport, BackdropApplyStep,
+    };
     use std::ffi::c_void;
     use windows::core::{s, w};
     use windows::Win32::Foundation::HWND;
@@ -82,13 +153,14 @@ pub mod win32 {
     type SetWindowCompositionAttributeFn =
         unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> i32;
 
-    unsafe fn set_accent_policy(hwnd: HWND, state: u32, flags: u32, gradient_color: u32) {
+    unsafe fn set_accent_policy(hwnd: HWND, state: u32, flags: u32, gradient_color: u32) -> bool {
         let Ok(user32) = (unsafe { GetModuleHandleW(w!("user32.dll")) }) else {
-            return;
+            return false;
         };
-        let Some(proc_addr) = (unsafe { GetProcAddress(user32, s!("SetWindowCompositionAttribute")) })
+        let Some(proc_addr) =
+            (unsafe { GetProcAddress(user32, s!("SetWindowCompositionAttribute")) })
         else {
-            return;
+            return false;
         };
         let set_wca: SetWindowCompositionAttributeFn = unsafe { std::mem::transmute(proc_addr) };
         let mut policy = AccentPolicy {
@@ -102,7 +174,7 @@ pub mod win32 {
             pv_data: (&mut policy as *mut AccentPolicy).cast::<c_void>(),
             cb_data: std::mem::size_of::<AccentPolicy>(),
         };
-        let _ = unsafe { set_wca(hwnd, &mut data) };
+        unsafe { set_wca(hwnd, &mut data) != 0 }
     }
 
     pub fn apply_fluent_effects(
@@ -110,12 +182,21 @@ pub mod win32 {
         backdrop: &str,
         dark_mode: bool,
         round_corners: bool,
-    ) {
+    ) -> BackdropApplyReport {
         if hwnd_raw == 0 {
-            return;
+            return BackdropApplyReport {
+                extend_frame_ok: false,
+                system_backdrop_ok: false,
+                accent_policy_ok: false,
+            };
         }
         let hwnd = HWND(hwnd_raw as *mut _);
-        let policy = resolve_backdrop_policy(backdrop);
+        let steps = resolve_backdrop_steps(backdrop);
+        let mut report = BackdropApplyReport {
+            extend_frame_ok: true,
+            system_backdrop_ok: true,
+            accent_policy_ok: true,
+        };
 
         unsafe {
             let dark_val: i32 = if dark_mode { 1 } else { 0 };
@@ -126,39 +207,48 @@ pub mod win32 {
                 std::mem::size_of::<i32>() as u32,
             );
 
-            let margins = if policy.extend_frame {
-                MARGINS {
-                    cxLeftWidth: -1,
-                    cxRightWidth: -1,
-                    cyTopHeight: -1,
-                    cyBottomHeight: -1,
+            for step in steps {
+                match step {
+                    BackdropApplyStep::ClearAccent => {
+                        report.accent_policy_ok = set_accent_policy(hwnd, ACCENT_DISABLED, 0, 0);
+                    }
+                    BackdropApplyStep::ExtendFrame(extend) => {
+                        let margins = if extend {
+                            MARGINS {
+                                cxLeftWidth: -1,
+                                cxRightWidth: -1,
+                                cyTopHeight: -1,
+                                cyBottomHeight: -1,
+                            }
+                        } else {
+                            MARGINS {
+                                cxLeftWidth: 0,
+                                cxRightWidth: 0,
+                                cyTopHeight: 0,
+                                cyBottomHeight: 0,
+                            }
+                        };
+                        report.extend_frame_ok =
+                            DwmExtendFrameIntoClientArea(hwnd, &margins).is_ok();
+                    }
+                    BackdropApplyStep::SetSystemBackdrop(dwm_backdrop_type) => {
+                        report.system_backdrop_ok = DwmSetWindowAttribute(
+                            hwnd,
+                            DWMWA_SYSTEMBACKDROP_TYPE,
+                            &dwm_backdrop_type as *const _ as *const c_void,
+                            std::mem::size_of::<i32>() as u32,
+                        )
+                        .is_ok();
+                    }
+                    BackdropApplyStep::EnableAcrylic => {
+                        report.accent_policy_ok = set_accent_policy(
+                            hwnd,
+                            ACCENT_ENABLE_ACRYLICBLURBEHIND,
+                            ACCENT_FLAG_ACRYLIC,
+                            acrylic_gradient_color(dark_mode),
+                        );
+                    }
                 }
-            } else {
-                MARGINS {
-                    cxLeftWidth: 0,
-                    cxRightWidth: 0,
-                    cyTopHeight: 0,
-                    cyBottomHeight: 0,
-                }
-            };
-            let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
-
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_SYSTEMBACKDROP_TYPE,
-                &policy.dwm_backdrop_type as *const _ as *const c_void,
-                std::mem::size_of::<i32>() as u32,
-            );
-
-            if policy.use_acrylic_composition {
-                set_accent_policy(
-                    hwnd,
-                    ACCENT_ENABLE_ACRYLICBLURBEHIND,
-                    ACCENT_FLAG_ACRYLIC,
-                    acrylic_gradient_color(dark_mode),
-                );
-            } else {
-                set_accent_policy(hwnd, ACCENT_DISABLED, 0, 0);
             }
 
             // DWMWCP_DONOTROUND = 1, DWMWCP_ROUND = 2
@@ -170,18 +260,23 @@ pub mod win32 {
                 std::mem::size_of::<i32>() as u32,
             );
         }
+
+        report
     }
 }
 
 #[cfg(not(target_os = "windows"))]
 pub mod win32 {
+    use super::BackdropApplyReport;
+
     #[allow(dead_code)]
     pub fn apply_fluent_effects(
         _hwnd_raw: isize,
         _backdrop: &str,
         _dark_mode: bool,
         _round_corners: bool,
-    ) {
+    ) -> BackdropApplyReport {
+        BackdropApplyReport::all_succeeded()
     }
 }
 
@@ -223,5 +318,55 @@ mod tests {
         assert_eq!(light & 0xFF, 243);
         assert_eq!((light >> 8) & 0xFF, 244);
         assert_eq!((light >> 16) & 0xFF, 248);
+    }
+
+    #[test]
+    fn resolve_backdrop_steps_orders_mica_and_acrylic_without_clobbering() {
+        // Mica must clear WCA accent BEFORE enabling DWM system backdrop
+        assert_eq!(
+            resolve_backdrop_steps("Mica"),
+            [
+                BackdropApplyStep::ClearAccent,
+                BackdropApplyStep::ExtendFrame(true),
+                BackdropApplyStep::SetSystemBackdrop(2),
+            ]
+        );
+
+        // Acrylic must extend frame and set DWMSBT_NONE BEFORE enabling WCA acrylic blur
+        assert_eq!(
+            resolve_backdrop_steps("Acrylic"),
+            [
+                BackdropApplyStep::ExtendFrame(true),
+                BackdropApplyStep::SetSystemBackdrop(1),
+                BackdropApplyStep::EnableAcrylic,
+            ]
+        );
+
+        assert_eq!(
+            resolve_backdrop_steps("Solid"),
+            [
+                BackdropApplyStep::ClearAccent,
+                BackdropApplyStep::ExtendFrame(false),
+                BackdropApplyStep::SetSystemBackdrop(1),
+            ]
+        );
+    }
+
+    #[test]
+    fn backdrop_apply_report_and_boot_reapply_schedule() {
+        assert_eq!(BackdropApplyReport::all_succeeded().failure_summary(), None);
+
+        let partial = BackdropApplyReport {
+            extend_frame_ok: true,
+            system_backdrop_ok: false,
+            accent_policy_ok: false,
+        };
+        assert_eq!(
+            partial.failure_summary().as_deref(),
+            Some("DWMWA_SYSTEMBACKDROP_TYPE, SetWindowCompositionAttribute")
+        );
+
+        assert!(BOOT_REAPPLY_DELAYS_MS.len() >= 2);
+        assert!(BOOT_REAPPLY_DELAYS_MS.windows(2).all(|w| w[0] < w[1]));
     }
 }

@@ -34,8 +34,16 @@ static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
 fn resolve_log_path() -> PathBuf {
     LOG_PATH
         .get_or_init(|| {
-            if std::path::Path::new("Settings.json").exists() {
-                return PathBuf::from("zenithbar.log");
+            let exe_dir = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+            let cwd_dir = std::env::current_dir().ok();
+            if let Some(portable_settings) = config::resolve_portable_file_path(
+                exe_dir.as_deref(),
+                cwd_dir.as_deref(),
+                "Settings.json",
+            ) {
+                return portable_settings.with_file_name("zenithbar.log");
             }
 
             #[cfg(target_os = "windows")]
@@ -162,6 +170,8 @@ fn appbar_show(
     ab: &mut Option<AppBarManager>,
     is_vis: &RefCell<bool>,
     ctrl_tx: &std::sync::mpsc::Sender<TelemetryControl>,
+    cfg: &AppConfig,
+    hwnd_raw: isize,
 ) {
     if let Some(ab_mgr) = ab.as_mut() {
         ab_mgr.show_window();
@@ -169,6 +179,7 @@ fn appbar_show(
     } else {
         let _ = ui.show();
     }
+    apply_theme_to_app(ui, cfg, hwnd_raw);
     *is_vis.borrow_mut() = true;
     let _ = ctrl_tx.send(TelemetryControl::SetPaused(false));
     log_msg("Barra reexibida na tela (AppBar registrado).");
@@ -215,7 +226,14 @@ fn apply_theme_to_app(ui: &AppWindow, cfg: &AppConfig, hwnd_raw: isize) {
     ui.set_theme_alert_text(p.alert_text);
 
     if hwnd_raw != 0 {
-        dwm::win32::apply_fluent_effects(hwnd_raw, &cfg.backdrop_mode, p.is_dark, false);
+        let report = dwm::win32::apply_fluent_effects(hwnd_raw, &cfg.backdrop_mode, p.is_dark, false);
+        if let Some(err) = report.failure_summary() {
+            log_msg(&format!(
+                "[DWM] Aviso ao aplicar backdrop '{}' (HWND 0x{:X}): falha em {}",
+                cfg.backdrop_mode, hwnd_raw, err
+            ));
+        }
+        ui.window().request_redraw();
     }
 }
 
@@ -601,12 +619,10 @@ fn apply_settings_to_app(
     ui.set_bg_opacity_val(cfg.bg_opacity);
     ui.set_alert_blink_enabled(cfg.alert_blink);
     ui.set_text_align_right(cfg.text_align.eq_ignore_ascii_case("Right"));
-    apply_theme_to_app(ui, cfg, hwnd_raw);
     apply_theme_to_settings(sw, cfg);
     sync_visible_modules(models, cfg, ui.get_gpu_detected());
 
     sync_monitor_height(ui, monitors, cfg.screen_index);
-    ui.window().request_redraw();
 
     tray::win32::set_always_top_state(cfg.always_top);
     tray::win32::set_tray_culture(&cfg.culture);
@@ -624,7 +640,8 @@ fn apply_settings_to_app(
         }
     }
 
-    // Atualiza o AppBar nativo (Win32 / Linux)
+    // Atualiza o AppBar nativo (Win32 / Linux) antes de aplicar DWM para que SWP_FRAMECHANGED
+    // não limpe margens ou composição Acrylic/Mica.
     if let Some(ab_mgr) = ab.as_mut() {
         if always_top_changed {
             ab_mgr.set_always_top(cfg.always_top);
@@ -649,6 +666,9 @@ fn apply_settings_to_app(
             ab_mgr.set_appbar_mode(cfg.use_app_bar);
         }
     }
+
+    apply_theme_to_app(ui, cfg, hwnd_raw);
+    ui.window().request_redraw();
 
     if renderer_changed {
         relaunch_self_and_quit(ab);
@@ -1155,6 +1175,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ui_weak = ui.as_weak();
     let config_clone = config.clone();
     let appbar_toggle = appbar_holder.clone();
+    let hwnd_toggle_dock = hwnd_holder.clone();
     ui.on_request_toggle_dock(move || {
         if let Some(ui) = ui_weak.upgrade() {
             let mut cfg = config_clone.borrow_mut();
@@ -1167,12 +1188,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 && let Some(ab) = ab_guard.as_mut() {
                     ab.set_edge(edge);
                 }
+            apply_theme_to_app(&ui, &cfg, *hwnd_toggle_dock.borrow());
         }
     });
 
     let ui_weak_mode = ui.as_weak();
     let config_mode = config.clone();
     let appbar_mode = appbar_holder.clone();
+    let hwnd_toggle_mode = hwnd_holder.clone();
     ui.on_request_toggle_mode(move || {
         if let Some(ui) = ui_weak_mode.upgrade() {
             let mut cfg = config_mode.borrow_mut();
@@ -1183,6 +1206,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 && let Some(ab) = ab_guard.as_mut() {
                     ab.set_appbar_mode(cfg.use_app_bar);
                 }
+            apply_theme_to_app(&ui, &cfg, *hwnd_toggle_mode.borrow());
         }
     });
 
@@ -1230,6 +1254,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let detected_poll = detected_names.clone();
     let is_vis_clone = is_visible.clone();
     let appbar_tray = appbar_holder.clone();
+    let hwnd_timer = hwnd_holder.clone();
     let monitors_tray_list = monitors.clone();
     let ctrl_timer = ctrl_tx.clone();
     let last_paused = Rc::new(RefCell::new(initial_paused));
@@ -1258,7 +1283,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 if *is_vis_clone.borrow() {
                                     appbar_hide(&ui, &mut ab_guard, &is_vis_clone, &ctrl_timer);
                                 } else {
-                                    appbar_show(&ui, &mut ab_guard, &is_vis_clone, &ctrl_timer);
+                                    let cfg = config_poll.borrow();
+                                    appbar_show(
+                                        &ui,
+                                        &mut ab_guard,
+                                        &is_vis_clone,
+                                        &ctrl_timer,
+                                        &cfg,
+                                        *hwnd_timer.borrow(),
+                                    );
                                 }
                             }
 
@@ -1278,6 +1311,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 && let Some(ab) = ab_guard.as_mut() {
                                     ab.set_edge(edge);
                                 }
+                            apply_theme_to_app(&ui, &cfg, *hwnd_timer.borrow());
                         }
 
                     if events.cycle_screen {
@@ -1299,6 +1333,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 && let Some(ab) = ab_guard.as_mut() {
                                     ab.set_monitor(mons[next_idx].clone());
                                 }
+                            if let Some(ui) = ui_opt.as_ref() {
+                                apply_theme_to_app(ui, &cfg, *hwnd_timer.borrow());
+                            }
                         }
                     }
 
@@ -1320,6 +1357,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 && let Some(ab) = ab_guard.as_mut() {
                                     ab.set_monitor(mons[idx].clone());
                                 }
+                            if let Some(ui) = ui_opt.as_ref() {
+                                apply_theme_to_app(ui, &cfg, *hwnd_timer.borrow());
+                            }
                         }
                     }
 
@@ -1333,6 +1373,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 && let Some(ab) = ab_guard.as_mut() {
                                     ab.set_appbar_mode(cfg.use_app_bar);
                                 }
+                            apply_theme_to_app(&ui, &cfg, *hwnd_timer.borrow());
                         }
 
                     if events.reload_sensors {
@@ -1340,16 +1381,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let _ = ctrl_timer.send(TelemetryControl::ReloadSensors);
                     }
 
-                    if events.update_pos
-                        && let Ok(ab_guard) = appbar_tray.try_borrow()
+                    if events.update_pos {
+                        if let Ok(ab_guard) = appbar_tray.try_borrow()
                             && let Some(ab) = ab_guard.as_ref() {
                                 ab.update_position();
                             }
+                        if let Some(ui) = ui_weak_timer.upgrade() {
+                            let cfg = config_poll.borrow();
+                            apply_theme_to_app(&ui, &cfg, *hwnd_timer.borrow());
+                        }
+                    }
+
+                    if events.reapply_backdrop
+                        && let Some(ui) = ui_weak_timer.upgrade() {
+                            let cfg = config_poll.borrow();
+                            apply_theme_to_app(&ui, &cfg, *hwnd_timer.borrow());
+                        }
 
                     if events.show_window
                         && let Some(ui) = ui_weak_timer.upgrade()
                             && let Ok(mut ab_guard) = appbar_tray.try_borrow_mut() {
-                                appbar_show(&ui, &mut ab_guard, &is_vis_clone, &ctrl_timer);
+                                let cfg = config_poll.borrow();
+                                appbar_show(
+                                    &ui,
+                                    &mut ab_guard,
+                                    &is_vis_clone,
+                                    &ctrl_timer,
+                                    &cfg,
+                                    *hwnd_timer.borrow(),
+                                );
                             }
 
                     if events.exit {
@@ -1572,6 +1632,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         },
     );
+
+    // Reforço escalonado pós-boot no Windows: garante aplicação de Acrylic/Mica caso o DWM/Explorer
+    // ainda esteja inicializando no primeiro timer de 150ms.
+    #[cfg(target_os = "windows")]
+    let _boot_dwm_timers: Vec<slint::Timer> = dwm::BOOT_REAPPLY_DELAYS_MS
+        .iter()
+        .map(|&delay_ms| {
+            let t = slint::Timer::default();
+            let ui_weak_dwm = ui.as_weak();
+            let cfg_dwm = config.clone();
+            let hwnd_dwm = hwnd_holder.clone();
+            let is_vis_dwm = is_visible.clone();
+            t.start(
+                slint::TimerMode::SingleShot,
+                Duration::from_millis(delay_ms),
+                move || {
+                    if !*is_vis_dwm.borrow() {
+                        return;
+                    }
+                    let mut hwnd_val = *hwnd_dwm.borrow();
+                    if hwnd_val == 0 {
+                        if let Some(hwnd) = find_main_hwnd() {
+                            hwnd_val = hwnd.0 as isize;
+                            *hwnd_dwm.borrow_mut() = hwnd_val;
+                        }
+                    }
+                    if hwnd_val != 0
+                        && let Some(ui) = ui_weak_dwm.upgrade()
+                    {
+                        let cfg = cfg_dwm.borrow();
+                        apply_theme_to_app(&ui, &cfg, hwnd_val);
+                    }
+                },
+            );
+            t
+        })
+        .collect();
 
     // Prompt único no Windows se temperatura da CPU seguir indisponível após 3.5s
     #[cfg(target_os = "windows")]

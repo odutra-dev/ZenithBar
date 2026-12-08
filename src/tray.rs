@@ -9,6 +9,7 @@ pub struct TrayEvents {
     pub show_window: bool,
     pub toggle_appbar: bool,
     pub display_changed: bool,
+    pub reapply_backdrop: bool,
     pub exit: bool,
 }
 
@@ -21,10 +22,26 @@ pub fn should_demote_for_fullscreen(
     is_fullscreen && fg_monitor_raw != 0 && fg_monitor_raw == own_monitor_raw
 }
 
+#[cfg(any(target_os = "windows", test))]
+pub fn is_backdrop_reapply_message(msg: u32, taskbar_created_msg: u32) -> bool {
+    const WM_SETTINGCHANGE_ID: u32 = 0x001A;
+    const WM_THEMECHANGED_ID: u32 = 0x031A;
+    const WM_DWMCOMPOSITIONCHANGED_ID: u32 = 0x031E;
+    const WM_DWMCOLORIZATIONCOLORCHANGED_ID: u32 = 0x0320;
+
+    matches!(
+        msg,
+        WM_SETTINGCHANGE_ID
+            | WM_THEMECHANGED_ID
+            | WM_DWMCOMPOSITIONCHANGED_ID
+            | WM_DWMCOLORIZATIONCOLORCHANGED_ID
+    ) || (taskbar_created_msg != 0 && msg == taskbar_created_msg)
+}
+
 #[cfg(target_os = "windows")]
 pub mod win32 {
-    use super::TrayEvents;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use super::{is_backdrop_reapply_message, TrayEvents};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
@@ -35,11 +52,11 @@ pub mod win32 {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetForegroundWindow,
-        GetSystemMetrics, LoadIconW, LoadImageW, SetForegroundWindow, SetWindowPos,
-        TrackPopupMenuEx, HICON, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDI_APPLICATION,
-        IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, MF_SEPARATOR, MF_STRING, SM_CXSMICON, SM_CYSMICON,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, TPM_BOTTOMALIGN, TPM_RIGHTBUTTON, WM_APP,
-        WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WM_USER,
+        GetSystemMetrics, LoadIconW, LoadImageW, RegisterWindowMessageW, SetForegroundWindow,
+        SetWindowPos, TrackPopupMenuEx, HICON, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST,
+        IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, MF_SEPARATOR, MF_STRING,
+        SM_CXSMICON, SM_CYSMICON, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, TPM_BOTTOMALIGN,
+        TPM_RIGHTBUTTON, WM_APP, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WM_USER,
     };
 
     pub const WM_APPBAR_CALLBACK: u32 = WM_USER + 102;
@@ -77,7 +94,9 @@ pub mod win32 {
     static SHOULD_SHOW_WINDOW: AtomicBool = AtomicBool::new(false);
     static SHOULD_TOGGLE_APPBAR: AtomicBool = AtomicBool::new(false);
     static SHOULD_REFRESH_DISPLAYS: AtomicBool = AtomicBool::new(false);
+    static SHOULD_REAPPLY_BACKDROP: AtomicBool = AtomicBool::new(false);
     static SHOULD_EXIT: AtomicBool = AtomicBool::new(false);
+    static TASKBAR_CREATED_MSG: AtomicU32 = AtomicU32::new(0);
     static IS_ALWAYS_TOP: AtomicBool = AtomicBool::new(true);
     static IS_COVERED_BY_FULLSCREEN: AtomicBool = AtomicBool::new(false);
     static TRAY_CULTURE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
@@ -165,6 +184,8 @@ pub mod win32 {
                 self.is_added = res;
 
                 if self.is_added {
+                    let taskbar_msg = RegisterWindowMessageW(w!("TaskbarCreated"));
+                    TASKBAR_CREATED_MSG.store(taskbar_msg, Ordering::SeqCst);
                     let _ = SetWindowSubclass(
                         self.hwnd,
                         Some(tray_subclass_proc),
@@ -193,6 +214,7 @@ pub mod win32 {
                 show_window: SHOULD_SHOW_WINDOW.swap(false, Ordering::SeqCst),
                 toggle_appbar: SHOULD_TOGGLE_APPBAR.swap(false, Ordering::SeqCst),
                 display_changed: SHOULD_REFRESH_DISPLAYS.swap(false, Ordering::SeqCst),
+                reapply_backdrop: SHOULD_REAPPLY_BACKDROP.swap(false, Ordering::SeqCst),
                 exit: SHOULD_EXIT.swap(false, Ordering::SeqCst),
             }
         }
@@ -250,6 +272,36 @@ pub mod win32 {
 
         if msg == WM_DISPLAYCHANGE {
             SHOULD_REFRESH_DISPLAYS.store(true, Ordering::SeqCst);
+            SHOULD_REAPPLY_BACKDROP.store(true, Ordering::SeqCst);
+        }
+
+        let taskbar_created = TASKBAR_CREATED_MSG.load(Ordering::SeqCst);
+        if is_backdrop_reapply_message(msg, taskbar_created) {
+            SHOULD_REAPPLY_BACKDROP.store(true, Ordering::SeqCst);
+            if taskbar_created != 0 && msg == taskbar_created {
+                SHOULD_UPDATE_POS.store(true, Ordering::SeqCst);
+                unsafe {
+                    let icon = TrayIcon::load_app_icon();
+                    let mut tip = [0u16; 128];
+                    let title = "ZenithBar - Hardware Diagnostics\0"
+                        .encode_utf16()
+                        .collect::<Vec<u16>>();
+                    for (i, c) in title.iter().take(127).enumerate() {
+                        tip[i] = *c;
+                    }
+                    let mut nid = NOTIFYICONDATAW {
+                        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+                        hWnd: hwnd,
+                        uID: 1,
+                        uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+                        uCallbackMessage: WM_TRAYICON,
+                        hIcon: icon,
+                        szTip: tip,
+                        ..Default::default()
+                    };
+                    let _ = Shell_NotifyIconW(NIM_ADD, &mut nid);
+                }
+            }
         }
 
         if msg == WM_APPBAR_CALLBACK {
@@ -303,6 +355,7 @@ pub mod win32 {
                                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                             );
                         }
+                        SHOULD_REAPPLY_BACKDROP.store(true, Ordering::SeqCst);
                     }
                     return LRESULT(0);
                 }
@@ -616,6 +669,7 @@ pub mod win32 {
                 show_window: SHOULD_SHOW_WINDOW.swap(false, Ordering::SeqCst),
                 toggle_appbar: SHOULD_TOGGLE_APPBAR.swap(false, Ordering::SeqCst),
                 display_changed: false,
+                reapply_backdrop: false,
                 exit: SHOULD_EXIT.swap(false, Ordering::SeqCst),
             }
         }
@@ -638,7 +692,7 @@ pub mod win32 {
 
 #[cfg(test)]
 mod tests {
-    use super::should_demote_for_fullscreen;
+    use super::{is_backdrop_reapply_message, should_demote_for_fullscreen};
 
     #[test]
     fn fullscreen_demotes_only_when_same_monitor_and_valid_handles() {
@@ -647,5 +701,17 @@ mod tests {
         assert!(!should_demote_for_fullscreen(false, 100, 100));
         assert!(!should_demote_for_fullscreen(true, 0, 100));
         assert!(!should_demote_for_fullscreen(true, 100, 0));
+    }
+
+    #[test]
+    fn backdrop_reapply_messages_match_dwm_theme_setting_and_taskbar_created() {
+        const TASKBAR_MSG: u32 = 0xC123;
+        assert!(is_backdrop_reapply_message(0x031E, TASKBAR_MSG)); // WM_DWMCOMPOSITIONCHANGED
+        assert!(is_backdrop_reapply_message(0x031A, TASKBAR_MSG)); // WM_THEMECHANGED
+        assert!(is_backdrop_reapply_message(0x001A, TASKBAR_MSG)); // WM_SETTINGCHANGE
+        assert!(is_backdrop_reapply_message(0x0320, TASKBAR_MSG)); // WM_DWMCOLORIZATIONCOLORCHANGED
+        assert!(is_backdrop_reapply_message(TASKBAR_MSG, TASKBAR_MSG));
+        assert!(!is_backdrop_reapply_message(0, 0));
+        assert!(!is_backdrop_reapply_message(0x000F, TASKBAR_MSG)); // WM_PAINT
     }
 }
