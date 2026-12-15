@@ -62,15 +62,16 @@ pub fn check_github_release() -> Result<Option<ReleaseInfo>, String> {
         for asset in assets {
             let asset_name = asset["name"].as_str().unwrap_or("");
             #[cfg(target_os = "windows")]
-            let matches = asset_name.eq_ignore_ascii_case("ZenithBar.exe") || asset_name.ends_with(".exe");
+            let matches =
+                asset_name.eq_ignore_ascii_case("ZenithBar.exe") || asset_name.ends_with(".exe");
             #[cfg(not(target_os = "windows"))]
-            let matches = asset_name.ends_with(".AppImage") || asset_name.eq_ignore_ascii_case("ZenithBar");
+            let matches =
+                asset_name.ends_with(".AppImage") || asset_name.eq_ignore_ascii_case("ZenithBar");
 
-            if matches
-                && let Some(url) = asset["browser_download_url"].as_str() {
-                    download_url = Some(url.to_string());
-                    break;
-                }
+            if matches && let Some(url) = asset["browser_download_url"].as_str() {
+                download_url = Some(url.to_string());
+                break;
+            }
         }
     }
 
@@ -98,14 +99,16 @@ fn resolve_linux_update_target(
     current_exe: std::path::PathBuf,
 ) -> std::path::PathBuf {
     if let Some(appimage_path) = appimage_env
-        && !appimage_path.is_empty() {
-            return std::path::PathBuf::from(appimage_path);
-        }
+        && !appimage_path.is_empty()
+    {
+        return std::path::PathBuf::from(appimage_path);
+    }
     current_exe
 }
 
 pub fn download_and_install_update(download_url: &str) -> Result<(), String> {
-    let current_exe = std::env::current_exe().map_err(|e| format!("Could not get current executable path: {}", e))?;
+    let current_exe = std::env::current_exe()
+        .map_err(|e| format!("Could not get current executable path: {}", e))?;
     #[cfg(not(target_os = "windows"))]
     let target_exe = resolve_linux_update_target(std::env::var_os("APPIMAGE"), current_exe);
     #[cfg(target_os = "windows")]
@@ -227,15 +230,17 @@ fn notify_user_linux(title: &str, body: &str) {
     if let Ok(status) = std::process::Command::new("zenity")
         .args(["--info", "--title", title, "--text", body])
         .status()
-        && status.success() {
-            return;
-        }
+        && status.success()
+    {
+        return;
+    }
     if let Ok(status) = std::process::Command::new("kdialog")
         .args(["--title", title, "--msgbox", body])
         .status()
-        && status.success() {
-            return;
-        }
+        && status.success()
+    {
+        return;
+    }
     let _ = std::process::Command::new("notify-send")
         .args(["-a", "ZenithBar", title, body])
         .status();
@@ -247,10 +252,10 @@ pub fn prompt_and_install_update(release: &ReleaseInfo, culture: &str) {
 
     #[cfg(target_os = "windows")]
     {
-        use windows::core::PCWSTR;
         use windows::Win32::UI::WindowsAndMessaging::{
-            MessageBoxW, IDYES, MB_ICONINFORMATION, MB_YESNO,
+            IDYES, MB_ICONINFORMATION, MB_YESNO, MessageBoxW,
         };
+        use windows::core::PCWSTR;
 
         let title = to_wide(&format!("ZenithBar - {}", s.update_available_title));
         let body = to_wide(&format!(
@@ -273,7 +278,10 @@ pub fn prompt_and_install_update(release: &ReleaseInfo, culture: &str) {
         };
 
         if res == IDYES {
-            crate::log_msg(&format!("Usuário autorizou download da atualização {}.", release.tag_name));
+            crate::log_msg(&format!(
+                "Usuário autorizou download da atualização {}.",
+                release.tag_name
+            ));
             if let Err(e) = download_and_install_update(&release.download_url) {
                 let err_title = to_wide("ZenithBar - Erro de Atualização");
                 let err_body = to_wide(&format!("{} {}", s.update_failed, e));
@@ -304,13 +312,18 @@ pub fn prompt_and_install_update(release: &ReleaseInfo, culture: &str) {
         );
 
         if prompt_user_linux(&title, &body) {
-            crate::log_msg(&format!("Usuário autorizou download da atualização {}.", release.tag_name));
+            crate::log_msg(&format!(
+                "Usuário autorizou download da atualização {}.",
+                release.tag_name
+            ));
             if let Err(e) = download_and_install_update(&release.download_url) {
                 notify_user_linux("ZenithBar - Erro", &format!("{} {}", s.update_failed, e));
             }
         } else {
             // Se o usuário não tiver zenity/kdialog ou cancelar, abre no navegador padrão
-            let _ = std::process::Command::new("xdg-open").arg(&release.html_url).spawn();
+            let _ = std::process::Command::new("xdg-open")
+                .arg(&release.html_url)
+                .spawn();
         }
     }
 }
@@ -325,13 +338,23 @@ pub fn run_manual_update_check(culture: &str) {
         Ok(None) => {
             #[cfg(target_os = "windows")]
             {
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    MB_ICONINFORMATION, MB_OK, MessageBoxW,
+                };
                 use windows::core::PCWSTR;
-                use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
                 let title = to_wide(&s.update_up_to_date_title);
                 let current_version = env!("CARGO_PKG_VERSION");
-                let body = to_wide(&format!("{} (v{})", s.update_up_to_date_msg, current_version));
+                let body = to_wide(&format!(
+                    "{} (v{})",
+                    s.update_up_to_date_msg, current_version
+                ));
                 unsafe {
-                    let _ = MessageBoxW(None, PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONINFORMATION);
+                    let _ = MessageBoxW(
+                        None,
+                        PCWSTR(body.as_ptr()),
+                        PCWSTR(title.as_ptr()),
+                        MB_OK | MB_ICONINFORMATION,
+                    );
                 }
             }
             #[cfg(not(target_os = "windows"))]
@@ -344,17 +367,25 @@ pub fn run_manual_update_check(culture: &str) {
         Err(e) => {
             #[cfg(target_os = "windows")]
             {
+                use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
                 use windows::core::PCWSTR;
-                use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
                 let title = to_wide("ZenithBar - Update Error");
                 let body = to_wide(&format!("{} {}", s.update_failed, e));
                 unsafe {
-                    let _ = MessageBoxW(None, PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR);
+                    let _ = MessageBoxW(
+                        None,
+                        PCWSTR(body.as_ptr()),
+                        PCWSTR(title.as_ptr()),
+                        MB_OK | MB_ICONERROR,
+                    );
                 }
             }
             #[cfg(not(target_os = "windows"))]
             {
-                notify_user_linux("ZenithBar - Update Error", &format!("{} {}", s.update_failed, e));
+                notify_user_linux(
+                    "ZenithBar - Update Error",
+                    &format!("{} {}", s.update_failed, e),
+                );
             }
         }
     }

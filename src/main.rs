@@ -12,7 +12,7 @@ mod tray;
 mod updater;
 
 #[allow(unused_imports)]
-use appbar::{win32::AppBarManager, DockEdge};
+use appbar::{DockEdge, win32::AppBarManager};
 use chrono::Local;
 use config::AppConfig;
 use monitor::win32::{list_monitors, list_monitors_for_window};
@@ -85,11 +85,12 @@ fn resolve_log_path() -> PathBuf {
 fn rotate_log_file(path: &std::path::Path, max_bytes: u64) {
     let _guard = LOG_LOCK.lock();
     if let Ok(meta) = std::fs::metadata(path)
-        && meta.len() > max_bytes {
-            let backup = path.with_extension("log.old");
-            let _ = std::fs::remove_file(&backup);
-            let _ = std::fs::rename(path, backup);
-        }
+        && meta.len() > max_bytes
+    {
+        let backup = path.with_extension("log.old");
+        let _ = std::fs::remove_file(&backup);
+        let _ = std::fs::rename(path, backup);
+    }
 }
 
 fn log_msg(msg: &str) {
@@ -118,7 +119,7 @@ fn should_prefer_xwayland(
     if !has_x11 {
         return false;
     }
-    
+
     wayland_display.is_some_and(|v| !v.trim().is_empty())
         || xdg_session_type.is_some_and(|v| v.trim().eq_ignore_ascii_case("wayland"))
 }
@@ -199,7 +200,10 @@ fn relaunch_self_and_quit(ab: &mut Option<AppBarManager>) {
             let _ = slint::quit_event_loop();
         }
         Err(e) => {
-            log_msg(&format!("[Renderer] Não foi possível localizar o executável atual: {}", e));
+            log_msg(&format!(
+                "[Renderer] Não foi possível localizar o executável atual: {}",
+                e
+            ));
         }
     }
 }
@@ -226,7 +230,8 @@ fn apply_theme_to_app(ui: &AppWindow, cfg: &AppConfig, hwnd_raw: isize) {
     ui.set_theme_alert_text(p.alert_text);
 
     if hwnd_raw != 0 {
-        let report = dwm::win32::apply_fluent_effects(hwnd_raw, &cfg.backdrop_mode, p.is_dark, false);
+        let report =
+            dwm::win32::apply_fluent_effects(hwnd_raw, &cfg.backdrop_mode, p.is_dark, false);
         if let Some(err) = report.failure_summary() {
             log_msg(&format!(
                 "[DWM] Aviso ao aplicar backdrop '{}' (HWND 0x{:X}): falha em {}",
@@ -430,11 +435,7 @@ fn set_slint_string_list(items: &[String]) -> ModelRc<slint::SharedString> {
     ModelRc::from(Rc::new(VecModel::from(vec)))
 }
 
-fn populate_settings_ui(
-    sw: &SettingsWindow,
-    cfg: &AppConfig,
-    monitors: &[monitor::MonitorDevice],
-) {
+fn populate_settings_ui(sw: &SettingsWindow, cfg: &AppConfig, monitors: &[monitor::MonitorDevice]) {
     sw.set_culture(cfg.culture.clone().into());
     let strings = i18n::load_locale(&cfg.culture);
     apply_locale_to_settings(sw, &strings);
@@ -491,9 +492,21 @@ fn populate_settings_ui(
     sw.set_show_sparklines(cfg.show_sparklines);
 
     sw.set_hotkey_toggle(cfg.hotkey_toggle.clone().into());
-    sw.set_hotkey_cycle_edge(if cfg.hotkey_cycle_edge.is_empty() { "Ctrl+Shift+E".into() } else { cfg.hotkey_cycle_edge.clone().into() });
-    sw.set_hotkey_cycle_screen(if cfg.hotkey_cycle_screen.is_empty() { "Ctrl+Shift+M".into() } else { cfg.hotkey_cycle_screen.clone().into() });
-    sw.set_hotkey_reserve_space(if cfg.hotkey_reserve_space.is_empty() { "Ctrl+Shift+R".into() } else { cfg.hotkey_reserve_space.clone().into() });
+    sw.set_hotkey_cycle_edge(if cfg.hotkey_cycle_edge.is_empty() {
+        "Ctrl+Shift+E".into()
+    } else {
+        cfg.hotkey_cycle_edge.clone().into()
+    });
+    sw.set_hotkey_cycle_screen(if cfg.hotkey_cycle_screen.is_empty() {
+        "Ctrl+Shift+M".into()
+    } else {
+        cfg.hotkey_cycle_screen.clone().into()
+    });
+    sw.set_hotkey_reserve_space(if cfg.hotkey_reserve_space.is_empty() {
+        "Ctrl+Shift+R".into()
+    } else {
+        cfg.hotkey_reserve_space.clone().into()
+    });
 }
 
 enum TelemetryControl {
@@ -509,7 +522,11 @@ fn sync_monitor_height(ui: &AppWindow, monitors: &[monitor::MonitorDevice], scre
         .map(|m| m.scale_factor)
         .filter(|&s| s > 0.0 && s.is_finite())
         .unwrap_or_else(|| ui.window().scale_factor());
-    let logical_h = if scale > 0.0 { target_h as f32 / scale } else { target_h as f32 };
+    let logical_h = if scale > 0.0 {
+        target_h as f32 / scale
+    } else {
+        target_h as f32
+    };
     ui.set_sidebar_height_px(logical_h);
 }
 
@@ -567,7 +584,11 @@ fn apply_settings_to_app(
     cfg.use_system_accent = sw.get_use_system_accent();
     cfg.sidebar_width = sw.get_sidebar_width().clamp(180, 360) as u32;
     cfg.bg_opacity = config::normalize_bg_opacity(sw.get_bg_opacity());
-    cfg.text_align = if sw.get_text_align_right() { "Right".into() } else { "Left".into() };
+    cfg.text_align = if sw.get_text_align_right() {
+        "Right".into()
+    } else {
+        "Left".into()
+    };
     cfg.show_machine_name = sw.get_show_machine_name();
     cfg.show_clock = sw.get_show_clock();
     cfg.clock_24hr = sw.get_clock_24hr();
@@ -659,7 +680,11 @@ fn apply_settings_to_app(
             ab_mgr.set_width(cfg.sidebar_width as i32);
         }
         if edge_changed {
-            let edge = if cfg.is_dock_right() { DockEdge::Right } else { DockEdge::Left };
+            let edge = if cfg.is_dock_right() {
+                DockEdge::Right
+            } else {
+                DockEdge::Left
+            };
             ab_mgr.set_edge(edge);
         }
         if appbar_changed {
@@ -784,9 +809,10 @@ fn wire_settings_callbacks(sw: &SettingsWindow, ctx: &SettingsOpenCtx) {
         if let (Some(sw), Some(ui)) = (sw_apply.upgrade(), ctx_apply.ui_weak.upgrade()) {
             let mut cfg = ctx_apply.config.borrow_mut();
             let mons = ctx_apply.monitors.borrow();
-            if let (Ok(mut ab_guard), Ok(mut tray_guard)) =
-                (ctx_apply.appbar.try_borrow_mut(), ctx_apply.tray.try_borrow_mut())
-            {
+            if let (Ok(mut ab_guard), Ok(mut tray_guard)) = (
+                ctx_apply.appbar.try_borrow_mut(),
+                ctx_apply.tray.try_borrow_mut(),
+            ) {
                 apply_settings_to_app(
                     &ui,
                     &sw,
@@ -808,9 +834,10 @@ fn wire_settings_callbacks(sw: &SettingsWindow, ctx: &SettingsOpenCtx) {
         if let (Some(sw), Some(ui)) = (sw_save.upgrade(), ctx_save.ui_weak.upgrade()) {
             let mut cfg = ctx_save.config.borrow_mut();
             let mons = ctx_save.monitors.borrow();
-            if let (Ok(mut ab_guard), Ok(mut tray_guard)) =
-                (ctx_save.appbar.try_borrow_mut(), ctx_save.tray.try_borrow_mut())
-            {
+            if let (Ok(mut ab_guard), Ok(mut tray_guard)) = (
+                ctx_save.appbar.try_borrow_mut(),
+                ctx_save.tray.try_borrow_mut(),
+            ) {
                 apply_settings_to_app(
                     &ui,
                     &sw,
@@ -852,8 +879,10 @@ fn wire_settings_callbacks(sw: &SettingsWindow, ctx: &SettingsOpenCtx) {
                     log_msg(&format!("[PawnIO] Falha ao solicitar elevação UAC: {}", e));
                     let s = i18n::load_locale(&culture);
                     unsafe {
+                        use windows::Win32::UI::WindowsAndMessaging::{
+                            MB_ICONWARNING, MB_OK, MessageBoxW,
+                        };
                         use windows::core::HSTRING;
-                        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK};
                         let title = HSTRING::from(s.pawnio_prompt_title);
                         let body = HSTRING::from(format!("{} {}", s.pawnio_setup_err, e));
                         let _ = MessageBoxW(None, &body, &title, MB_OK | MB_ICONWARNING);
@@ -873,7 +902,10 @@ fn open_settings_window(ctx: &SettingsOpenCtx) {
                 log_msg("Janela SettingsWindow criada sob demanda (lazy).");
             }
             Err(e) => {
-                log_msg(&format!("Aviso: Falha ao instanciar SettingsWindow: {:?}", e));
+                log_msg(&format!(
+                    "Aviso: Falha ao instanciar SettingsWindow: {:?}",
+                    e
+                ));
                 return;
             }
         }
@@ -904,8 +936,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         #[cfg(target_os = "windows")]
         unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
             use windows::core::HSTRING;
-            use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
             let title = HSTRING::from("ZenithBar - Erro");
             let body = HSTRING::from(format!(
                 "Ocorreu um erro ao executar o ZenithBar:\n\n{}\n\nConsulte o arquivo zenithbar.log para mais detalhes.",
@@ -953,7 +985,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(renderer_name) =
             theme::resolve_slint_renderer_name(mode, env_override.as_deref())
         {
-            log_msg(&format!("[Renderer] Selecionando backend Slint: {}", renderer_name));
+            log_msg(&format!(
+                "[Renderer] Selecionando backend Slint: {}",
+                renderer_name
+            ));
             if let Err(e) = slint::BackendSelector::new()
                 .renderer_name(renderer_name.to_string())
                 .select()
@@ -977,8 +1012,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             log_msg(&err_msg);
             #[cfg(target_os = "windows")]
             unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
                 use windows::core::HSTRING;
-                use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
                 let title = HSTRING::from("ZenithBar - Erro de RenderizaÃ§Ã£o");
                 let body = HSTRING::from(format!(
                     "Falha ao inicializar a interface grÃ¡fica Slint:\n{}\n\nVerifique se os drivers de vÃ­deo estÃ£o atualizados.",
@@ -1042,7 +1077,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut handle_cmd = |cmd: TelemetryControl| match cmd {
                 TelemetryControl::SetInterval(next) => {
                     *interval = next.clamp(100, 10000);
-                    log_msg(&format!("[Telemetry Thread] Novo intervalo ativo: {} ms", *interval));
+                    log_msg(&format!(
+                        "[Telemetry Thread] Novo intervalo ativo: {} ms",
+                        *interval
+                    ));
                 }
                 TelemetryControl::ReloadSensors => {
                     reload = true;
@@ -1063,7 +1101,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         loop {
             if paused {
                 match ctrl_rx.recv() {
-                    Ok(first_cmd) => apply_batch(first_cmd, &mut interval, &mut paused, &mut engine),
+                    Ok(first_cmd) => {
+                        apply_batch(first_cmd, &mut interval, &mut paused, &mut engine)
+                    }
                     Err(_) => break,
                 }
                 continue;
@@ -1084,7 +1124,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Detectar monitores
     let monitors = Rc::new(RefCell::new(list_monitors()));
-    log_msg(&format!("Monitores detectados inicialmente: {}", monitors.borrow().len()));
+    log_msg(&format!(
+        "Monitores detectados inicialmente: {}",
+        monitors.borrow().len()
+    ));
     let target_monitor = {
         let mons = monitors.borrow();
         let cfg = config.borrow();
@@ -1093,23 +1136,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     {
-        let scale = if target_monitor.scale_factor > 0.0 && target_monitor.scale_factor.is_finite() {
+        let scale = if target_monitor.scale_factor > 0.0 && target_monitor.scale_factor.is_finite()
+        {
             target_monitor.scale_factor
         } else {
             ui.window().scale_factor()
         };
-        let logical_h = if scale > 0.0 { target_monitor.work_height as f32 / scale } else { target_monitor.work_height as f32 };
+        let logical_h = if scale > 0.0 {
+            target_monitor.work_height as f32 / scale
+        } else {
+            target_monitor.work_height as f32
+        };
         ui.set_sidebar_height_px(logical_h);
         tray::win32::set_always_top_state(config.borrow().always_top);
         tray::win32::set_tray_culture(&config.borrow().culture);
         config.borrow().apply_startup();
 
         let cfg = config.borrow();
-        let edge = if cfg.is_dock_right() { DockEdge::Right } else { DockEdge::Left };
+        let edge = if cfg.is_dock_right() {
+            DockEdge::Right
+        } else {
+            DockEdge::Left
+        };
         let (init_x, init_y, _, _) =
             appbar::compute_dock_geometry(edge, cfg.sidebar_width as i32, scale, &target_monitor);
-        ui.window().set_position(slint::PhysicalPosition::new(init_x, init_y));
-        log_msg(&format!("Posição inicial ancorada pré-configurada: ({}, {})", init_x, init_y));
+        ui.window()
+            .set_position(slint::PhysicalPosition::new(init_x, init_y));
+        log_msg(&format!(
+            "Posição inicial ancorada pré-configurada: ({}, {})",
+            init_x, init_y
+        ));
     }
 
     let hwnd_holder: Rc<RefCell<isize>> = Rc::new(RefCell::new(0));
@@ -1125,7 +1181,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Callbacks para edição inline dos nomes de hardware/sistema
     {
         #[derive(Clone, Copy)]
-        enum NameTarget { Hostname, Cpu, Gpu, Net }
+        enum NameTarget {
+            Hostname,
+            Cpu,
+            Gpu,
+            Net,
+        }
 
         let register_name_cb = |target: NameTarget| {
             let ui_w = ui.as_weak();
@@ -1138,19 +1199,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let display = match target {
                     NameTarget::Hostname => {
                         cfg.custom_hostname = trimmed.clone();
-                        if trimmed.is_empty() { det.hostname.clone() } else { trimmed }
+                        if trimmed.is_empty() {
+                            det.hostname.clone()
+                        } else {
+                            trimmed
+                        }
                     }
                     NameTarget::Cpu => {
                         cfg.custom_cpu_name = trimmed.clone();
-                        if trimmed.is_empty() { det.cpu.clone() } else { trimmed }
+                        if trimmed.is_empty() {
+                            det.cpu.clone()
+                        } else {
+                            trimmed
+                        }
                     }
                     NameTarget::Gpu => {
                         cfg.custom_gpu_name = trimmed.clone();
-                        if trimmed.is_empty() { det.gpu.clone() } else { trimmed }
+                        if trimmed.is_empty() {
+                            det.gpu.clone()
+                        } else {
+                            trimmed
+                        }
                     }
                     NameTarget::Net => {
                         cfg.custom_net_name = trimmed.clone();
-                        if trimmed.is_empty() { det.net.clone() } else { trimmed }
+                        if trimmed.is_empty() {
+                            det.net.clone()
+                        } else {
+                            trimmed
+                        }
                     }
                 };
                 let _ = cfg.save();
@@ -1183,11 +1260,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cfg.set_dock_right(new_right);
             ui.set_is_docked_right(new_right);
             let _ = cfg.save();
-            let edge = if new_right { DockEdge::Right } else { DockEdge::Left };
+            let edge = if new_right {
+                DockEdge::Right
+            } else {
+                DockEdge::Left
+            };
             if let Ok(mut ab_guard) = appbar_toggle.try_borrow_mut()
-                && let Some(ab) = ab_guard.as_mut() {
-                    ab.set_edge(edge);
-                }
+                && let Some(ab) = ab_guard.as_mut()
+            {
+                ab.set_edge(edge);
+            }
             apply_theme_to_app(&ui, &cfg, *hwnd_toggle_dock.borrow());
         }
     });
@@ -1203,9 +1285,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui.set_is_appbar(cfg.use_app_bar);
             let _ = cfg.save();
             if let Ok(mut ab_guard) = appbar_mode.try_borrow_mut()
-                && let Some(ab) = ab_guard.as_mut() {
-                    ab.set_appbar_mode(cfg.use_app_bar);
-                }
+                && let Some(ab) = ab_guard.as_mut()
+            {
+                ab.set_appbar_mode(cfg.use_app_bar);
+            }
             apply_theme_to_app(&ui, &cfg, *hwnd_toggle_mode.borrow());
         }
     });
@@ -1236,9 +1319,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ctrl_quit = ctrl_tx.clone();
     ui.on_request_quit(move || {
         if let Some(ui) = ui_weak_quit.upgrade()
-            && let Ok(mut ab_guard) = appbar_quit.try_borrow_mut() {
-                appbar_hide(&ui, &mut ab_guard, &is_vis_quit, &ctrl_quit);
-            }
+            && let Ok(mut ab_guard) = appbar_quit.try_borrow_mut()
+        {
+            appbar_hide(&ui, &mut ab_guard, &is_vis_quit, &ctrl_quit);
+        }
     });
 
     let appbar_ref = appbar_holder.clone();
@@ -1274,149 +1358,166 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         move || {
             // Poll eventos da bandeja (Tray)
             if let Ok(tray_guard) = tray_ref.try_borrow()
-                && let Some(tray) = tray_guard.as_ref() {
-                    let events = tray.poll_events();
+                && let Some(tray) = tray_guard.as_ref()
+            {
+                let events = tray.poll_events();
 
-                    if events.toggle_vis
-                        && let Some(ui) = ui_weak_timer.upgrade()
-                            && let Ok(mut ab_guard) = appbar_tray.try_borrow_mut() {
-                                if *is_vis_clone.borrow() {
-                                    appbar_hide(&ui, &mut ab_guard, &is_vis_clone, &ctrl_timer);
-                                } else {
-                                    let cfg = config_poll.borrow();
-                                    appbar_show(
-                                        &ui,
-                                        &mut ab_guard,
-                                        &is_vis_clone,
-                                        &ctrl_timer,
-                                        &cfg,
-                                        *hwnd_timer.borrow(),
-                                    );
-                                }
-                            }
-
-                    if events.open_settings {
-                        open_settings_window(&open_settings_timer);
-                    }
-
-                    if events.toggle_side
-                        && let Some(ui) = ui_weak_timer.upgrade() {
-                            let mut cfg = config_poll.borrow_mut();
-                            let new_right = !cfg.is_dock_right();
-                            cfg.set_dock_right(new_right);
-                            ui.set_is_docked_right(new_right);
-                            let _ = cfg.save();
-                            let edge = if new_right { DockEdge::Right } else { DockEdge::Left };
-                            if let Ok(mut ab_guard) = appbar_tray.try_borrow_mut()
-                                && let Some(ab) = ab_guard.as_mut() {
-                                    ab.set_edge(edge);
-                                }
-                            apply_theme_to_app(&ui, &cfg, *hwnd_timer.borrow());
-                        }
-
-                    if events.cycle_screen {
-                        let ui_opt = ui_weak_timer.upgrade();
-                        refresh_monitors_list(&monitors_tray_list, ui_opt.as_ref());
-                        let mut cfg = config_poll.borrow_mut();
-                        let mons = monitors_tray_list.borrow();
-                        let count = mons.len();
-                        if count > 0 {
-                            let cur_idx = monitor::resolve_monitor_index(&mons, &cfg.screen_id, cfg.screen_index);
-                            let next_idx = (cur_idx + 1) % count;
-                            cfg.screen_index = next_idx;
-                            cfg.screen_id = mons[next_idx].id.clone();
-                            let _ = cfg.save();
-                            if let Some(ui) = ui_opt.as_ref() {
-                                sync_monitor_height(ui, &mons, next_idx);
-                            }
-                            if let Ok(mut ab_guard) = appbar_tray.try_borrow_mut()
-                                && let Some(ab) = ab_guard.as_mut() {
-                                    ab.set_monitor(mons[next_idx].clone());
-                                }
-                            if let Some(ui) = ui_opt.as_ref() {
-                                apply_theme_to_app(ui, &cfg, *hwnd_timer.borrow());
-                            }
-                        }
-                    }
-
-                    if events.display_changed {
-                        let ui_opt = ui_weak_timer.upgrade();
-                        refresh_monitors_list(&monitors_tray_list, ui_opt.as_ref());
-                        let mut cfg = config_poll.borrow_mut();
-                        let mons = monitors_tray_list.borrow();
-                        if !mons.is_empty() {
-                            let idx = monitor::resolve_monitor_index(&mons, &cfg.screen_id, cfg.screen_index);
-                            if cfg.screen_index != idx {
-                                cfg.screen_index = idx;
-                                let _ = cfg.save();
-                            }
-                            if let Some(ui) = ui_opt.as_ref() {
-                                sync_monitor_height(ui, &mons, idx);
-                            }
-                            if let Ok(mut ab_guard) = appbar_tray.try_borrow_mut()
-                                && let Some(ab) = ab_guard.as_mut() {
-                                    ab.set_monitor(mons[idx].clone());
-                                }
-                            if let Some(ui) = ui_opt.as_ref() {
-                                apply_theme_to_app(ui, &cfg, *hwnd_timer.borrow());
-                            }
-                        }
-                    }
-
-                    if events.toggle_appbar
-                        && let Some(ui) = ui_weak_timer.upgrade() {
-                            let mut cfg = config_poll.borrow_mut();
-                            cfg.use_app_bar = !cfg.use_app_bar;
-                            ui.set_is_appbar(cfg.use_app_bar);
-                            let _ = cfg.save();
-                            if let Ok(mut ab_guard) = appbar_tray.try_borrow_mut()
-                                && let Some(ab) = ab_guard.as_mut() {
-                                    ab.set_appbar_mode(cfg.use_app_bar);
-                                }
-                            apply_theme_to_app(&ui, &cfg, *hwnd_timer.borrow());
-                        }
-
-                    if events.reload_sensors {
-                        log_msg("Recarregar sensores solicitado via menu da bandeja.");
-                        let _ = ctrl_timer.send(TelemetryControl::ReloadSensors);
-                    }
-
-                    if events.update_pos {
-                        if let Ok(ab_guard) = appbar_tray.try_borrow()
-                            && let Some(ab) = ab_guard.as_ref() {
-                                ab.update_position();
-                            }
-                        if let Some(ui) = ui_weak_timer.upgrade() {
-                            let cfg = config_poll.borrow();
-                            apply_theme_to_app(&ui, &cfg, *hwnd_timer.borrow());
-                        }
-                    }
-
-                    if events.reapply_backdrop
-                        && let Some(ui) = ui_weak_timer.upgrade() {
-                            let cfg = config_poll.borrow();
-                            apply_theme_to_app(&ui, &cfg, *hwnd_timer.borrow());
-                        }
-
-                    if events.show_window
-                        && let Some(ui) = ui_weak_timer.upgrade()
-                            && let Ok(mut ab_guard) = appbar_tray.try_borrow_mut() {
-                                let cfg = config_poll.borrow();
-                                appbar_show(
-                                    &ui,
-                                    &mut ab_guard,
-                                    &is_vis_clone,
-                                    &ctrl_timer,
-                                    &cfg,
-                                    *hwnd_timer.borrow(),
-                                );
-                            }
-
-                    if events.exit {
-                        log_msg("Saída solicitada pelo menu da bandeja.");
-                        let _ = slint::quit_event_loop();
+                if events.toggle_vis
+                    && let Some(ui) = ui_weak_timer.upgrade()
+                    && let Ok(mut ab_guard) = appbar_tray.try_borrow_mut()
+                {
+                    if *is_vis_clone.borrow() {
+                        appbar_hide(&ui, &mut ab_guard, &is_vis_clone, &ctrl_timer);
+                    } else {
+                        let cfg = config_poll.borrow();
+                        appbar_show(
+                            &ui,
+                            &mut ab_guard,
+                            &is_vis_clone,
+                            &ctrl_timer,
+                            &cfg,
+                            *hwnd_timer.borrow(),
+                        );
                     }
                 }
+
+                if events.open_settings {
+                    open_settings_window(&open_settings_timer);
+                }
+
+                if events.toggle_side
+                    && let Some(ui) = ui_weak_timer.upgrade()
+                {
+                    let mut cfg = config_poll.borrow_mut();
+                    let new_right = !cfg.is_dock_right();
+                    cfg.set_dock_right(new_right);
+                    ui.set_is_docked_right(new_right);
+                    let _ = cfg.save();
+                    let edge = if new_right {
+                        DockEdge::Right
+                    } else {
+                        DockEdge::Left
+                    };
+                    if let Ok(mut ab_guard) = appbar_tray.try_borrow_mut()
+                        && let Some(ab) = ab_guard.as_mut()
+                    {
+                        ab.set_edge(edge);
+                    }
+                    apply_theme_to_app(&ui, &cfg, *hwnd_timer.borrow());
+                }
+
+                if events.cycle_screen {
+                    let ui_opt = ui_weak_timer.upgrade();
+                    refresh_monitors_list(&monitors_tray_list, ui_opt.as_ref());
+                    let mut cfg = config_poll.borrow_mut();
+                    let mons = monitors_tray_list.borrow();
+                    let count = mons.len();
+                    if count > 0 {
+                        let cur_idx =
+                            monitor::resolve_monitor_index(&mons, &cfg.screen_id, cfg.screen_index);
+                        let next_idx = (cur_idx + 1) % count;
+                        cfg.screen_index = next_idx;
+                        cfg.screen_id = mons[next_idx].id.clone();
+                        let _ = cfg.save();
+                        if let Some(ui) = ui_opt.as_ref() {
+                            sync_monitor_height(ui, &mons, next_idx);
+                        }
+                        if let Ok(mut ab_guard) = appbar_tray.try_borrow_mut()
+                            && let Some(ab) = ab_guard.as_mut()
+                        {
+                            ab.set_monitor(mons[next_idx].clone());
+                        }
+                        if let Some(ui) = ui_opt.as_ref() {
+                            apply_theme_to_app(ui, &cfg, *hwnd_timer.borrow());
+                        }
+                    }
+                }
+
+                if events.display_changed {
+                    let ui_opt = ui_weak_timer.upgrade();
+                    refresh_monitors_list(&monitors_tray_list, ui_opt.as_ref());
+                    let mut cfg = config_poll.borrow_mut();
+                    let mons = monitors_tray_list.borrow();
+                    if !mons.is_empty() {
+                        let idx =
+                            monitor::resolve_monitor_index(&mons, &cfg.screen_id, cfg.screen_index);
+                        if cfg.screen_index != idx {
+                            cfg.screen_index = idx;
+                            let _ = cfg.save();
+                        }
+                        if let Some(ui) = ui_opt.as_ref() {
+                            sync_monitor_height(ui, &mons, idx);
+                        }
+                        if let Ok(mut ab_guard) = appbar_tray.try_borrow_mut()
+                            && let Some(ab) = ab_guard.as_mut()
+                        {
+                            ab.set_monitor(mons[idx].clone());
+                        }
+                        if let Some(ui) = ui_opt.as_ref() {
+                            apply_theme_to_app(ui, &cfg, *hwnd_timer.borrow());
+                        }
+                    }
+                }
+
+                if events.toggle_appbar
+                    && let Some(ui) = ui_weak_timer.upgrade()
+                {
+                    let mut cfg = config_poll.borrow_mut();
+                    cfg.use_app_bar = !cfg.use_app_bar;
+                    ui.set_is_appbar(cfg.use_app_bar);
+                    let _ = cfg.save();
+                    if let Ok(mut ab_guard) = appbar_tray.try_borrow_mut()
+                        && let Some(ab) = ab_guard.as_mut()
+                    {
+                        ab.set_appbar_mode(cfg.use_app_bar);
+                    }
+                    apply_theme_to_app(&ui, &cfg, *hwnd_timer.borrow());
+                }
+
+                if events.reload_sensors {
+                    log_msg("Recarregar sensores solicitado via menu da bandeja.");
+                    let _ = ctrl_timer.send(TelemetryControl::ReloadSensors);
+                }
+
+                if events.update_pos {
+                    if let Ok(ab_guard) = appbar_tray.try_borrow()
+                        && let Some(ab) = ab_guard.as_ref()
+                    {
+                        ab.update_position();
+                    }
+                    if let Some(ui) = ui_weak_timer.upgrade() {
+                        let cfg = config_poll.borrow();
+                        apply_theme_to_app(&ui, &cfg, *hwnd_timer.borrow());
+                    }
+                }
+
+                if events.reapply_backdrop
+                    && let Some(ui) = ui_weak_timer.upgrade()
+                {
+                    let cfg = config_poll.borrow();
+                    apply_theme_to_app(&ui, &cfg, *hwnd_timer.borrow());
+                }
+
+                if events.show_window
+                    && let Some(ui) = ui_weak_timer.upgrade()
+                    && let Ok(mut ab_guard) = appbar_tray.try_borrow_mut()
+                {
+                    let cfg = config_poll.borrow();
+                    appbar_show(
+                        &ui,
+                        &mut ab_guard,
+                        &is_vis_clone,
+                        &ctrl_timer,
+                        &cfg,
+                        *hwnd_timer.borrow(),
+                    );
+                }
+
+                if events.exit {
+                    log_msg("Saída solicitada pelo menu da bandeja.");
+                    let _ = slint::quit_event_loop();
+                }
+            }
 
             #[cfg(target_os = "windows")]
             if pawnio_dismiss_poll.swap(false, std::sync::atomic::Ordering::SeqCst)
@@ -1443,7 +1544,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(ui) = ui_weak_timer.upgrade() {
                 let now = Local::now();
                 let cfg = config_poll.borrow();
-                let time_fmt = if cfg.clock_24hr { "%H:%M:%S" } else { "%I:%M:%S %p" };
+                let time_fmt = if cfg.clock_24hr {
+                    "%H:%M:%S"
+                } else {
+                    "%I:%M:%S %p"
+                };
                 let next_time = now.format(time_fmt).to_string();
                 if next_time != *last_time_str.borrow() {
                     ui.set_time_str(next_time.clone().into());
@@ -1683,7 +1788,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             move || {
                 let (enable_cpu, dismissed, culture) = {
                     let cfg = config_prompt.borrow();
-                    (cfg.enable_cpu, cfg.pawnio_prompt_dismissed, cfg.culture.clone())
+                    (
+                        cfg.enable_cpu,
+                        cfg.pawnio_prompt_dismissed,
+                        cfg.culture.clone(),
+                    )
                 };
                 if !enable_cpu
                     || dismissed
@@ -1697,10 +1806,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 std::thread::spawn(move || {
                     let s = i18n::load_locale(&culture);
                     let accepted = unsafe {
-                        use windows::core::HSTRING;
                         use windows::Win32::UI::WindowsAndMessaging::{
-                            MessageBoxW, IDYES, MB_ICONQUESTION, MB_YESNO,
+                            IDYES, MB_ICONQUESTION, MB_YESNO, MessageBoxW,
                         };
+                        use windows::core::HSTRING;
                         let title = HSTRING::from(&s.pawnio_prompt_title);
                         let body = HSTRING::from(&s.pawnio_prompt_msg);
                         MessageBoxW(None, &body, &title, MB_YESNO | MB_ICONQUESTION) == IDYES
@@ -1712,7 +1821,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             dismiss_pending_bg.store(true, std::sync::atomic::Ordering::SeqCst);
                         }
                     } else {
-                        log_msg("[PawnIO] Usuário optou por não instalar o driver PawnIO no momento.");
+                        log_msg(
+                            "[PawnIO] Usuário optou por não instalar o driver PawnIO no momento.",
+                        );
                         dismiss_pending_bg.store(true, std::sync::atomic::Ordering::SeqCst);
                     }
                 });
@@ -1747,12 +1858,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(target_os = "windows")]
 fn find_main_hwnd() -> Option<windows::Win32::Foundation::HWND> {
-    use windows::core::{w, BOOL};
     use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, FindWindowW, GetWindowTextW, GetWindowThreadProcessId,
     };
+    use windows::core::{BOOL, w};
 
     unsafe {
         if let Ok(hwnd) = FindWindowW(None, w!("ZenithBar")) {
@@ -1790,7 +1901,10 @@ fn find_main_hwnd() -> Option<windows::Win32::Foundation::HWND> {
             }
         }
 
-        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut data as *mut SearchData as isize));
+        let _ = EnumWindows(
+            Some(enum_proc),
+            LPARAM(&mut data as *mut SearchData as isize),
+        );
         data.found
     }
 }
@@ -1903,7 +2017,14 @@ fn apply_snapshot(
     ui.set_ram_percent(snap.mem.percent);
     ui.set_ram_percent_str(format!("{:.0}%", snap.mem.percent * 100.0).into());
     ui.set_ram_usage_str(format!("{:.1} / {:.1} GB", snap.mem.used_gb, snap.mem.total_gb).into());
-    ui.set_ram_available_str(format!("{:.1} GB {}", snap.mem.available_gb, ui.get_i18n_available()).into());
+    ui.set_ram_available_str(
+        format!(
+            "{:.1} GB {}",
+            snap.mem.available_gb,
+            ui.get_i18n_available()
+        )
+        .into(),
+    );
     sync_vec_model(&models.ram_history, snap.mem.history);
 
     // GPU
@@ -1933,7 +2054,13 @@ fn apply_snapshot(
         let (gpu_temp_val, gpu_temp_str) = format_temp_c(snap.gpu.temperature_c);
         ui.set_gpu_temp_val(gpu_temp_val);
         ui.set_gpu_temp_str(gpu_temp_str.into());
-        ui.set_gpu_vram_str(format!("{:.1} / {:.1} GB", snap.gpu.vram_used_gb, snap.gpu.vram_total_gb).into());
+        ui.set_gpu_vram_str(
+            format!(
+                "{:.1} / {:.1} GB",
+                snap.gpu.vram_used_gb, snap.gpu.vram_total_gb
+            )
+            .into(),
+        );
         ui.set_gpu_vram_pct_str(
             snap.gpu
                 .vram_percent
@@ -1970,7 +2097,15 @@ fn apply_snapshot(
                 format!("{} ({})", d.mount, clean_name)
             };
             ui.set_disk_primary_name(primary_title.into());
-            ui.set_disk_primary_usage(format!("{:.0} / {:.0} GB ({:.0}%)", d.used_gb, d.total_gb, d.percent * 100.0).into());
+            ui.set_disk_primary_usage(
+                format!(
+                    "{:.0} / {:.0} GB ({:.0}%)",
+                    d.used_gb,
+                    d.total_gb,
+                    d.percent * 100.0
+                )
+                .into(),
+            );
             ui.set_disk_primary_percent(d.percent);
             ui.set_disk_read_str(format!("{:.1} MB/s", d.read_mb_s).into());
             ui.set_disk_write_str(format!("{:.1} MB/s", d.write_mb_s).into());
@@ -1989,7 +2124,9 @@ fn apply_snapshot(
     sync_vec_model(&models.disks_list, slint_disks);
 
     // Network
-    ui.set_net_adapter_name(resolve_display_name(&cfg.custom_net_name, &snap.net.adapter_name).into());
+    ui.set_net_adapter_name(
+        resolve_display_name(&cfg.custom_net_name, &snap.net.adapter_name).into(),
+    );
     ui.set_net_download_str(format!("{:.1} Mbps", snap.net.download_mbps).into());
     ui.set_net_upload_str(format!("{:.1} Mbps", snap.net.upload_mbps).into());
     ui.set_net_ip_str(snap.net.ip_address.into());
@@ -2047,7 +2184,8 @@ mod tests {
 
     #[test]
     fn rotate_log_file_keeps_small_or_missing_logs_intact() {
-        let dir = std::env::temp_dir().join(format!("zenithbar_log_small_test_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("zenithbar_log_small_test_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let log_path = dir.join("zenithbar.log");
         let backup_path = dir.join("zenithbar.log.old");
@@ -2069,7 +2207,10 @@ mod tests {
     fn resolve_display_name_prefers_trimmed_custom_or_detected() {
         assert_eq!(resolve_display_name("", "Ryzen 7 5700G"), "Ryzen 7 5700G");
         assert_eq!(resolve_display_name("   ", "RX 6750 XT"), "RX 6750 XT");
-        assert_eq!(resolve_display_name("  My CPU  ", "Ryzen 7 5700G"), "My CPU");
+        assert_eq!(
+            resolve_display_name("  My CPU  ", "Ryzen 7 5700G"),
+            "My CPU"
+        );
     }
 
     #[test]
@@ -2082,9 +2223,24 @@ mod tests {
 
     #[test]
     fn should_prefer_xwayland_detects_wayland_with_x11_fallback() {
-        assert!(should_prefer_xwayland(Some("wayland-0"), Some("wayland"), Some(":0"), None));
-        assert!(should_prefer_xwayland(None, Some("Wayland"), Some(":1"), Some("")));
-        assert!(!should_prefer_xwayland(Some("wayland-0"), Some("wayland"), None, None));
+        assert!(should_prefer_xwayland(
+            Some("wayland-0"),
+            Some("wayland"),
+            Some(":0"),
+            None
+        ));
+        assert!(should_prefer_xwayland(
+            None,
+            Some("Wayland"),
+            Some(":1"),
+            Some("")
+        ));
+        assert!(!should_prefer_xwayland(
+            Some("wayland-0"),
+            Some("wayland"),
+            None,
+            None
+        ));
         assert!(!should_prefer_xwayland(None, Some("x11"), Some(":0"), None));
         assert!(!should_prefer_xwayland(
             Some("wayland-0"),
@@ -2134,18 +2290,14 @@ mod tests {
 
     #[test]
     fn ui_icons_use_native_vector_paths_without_colorized_svg_images() {
-        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let app_slint = std::fs::read_to_string(manifest_dir.join("ui/appwindow.slint"))
-            .expect("ui/appwindow.slint must be readable");
-        let settings_slint = std::fs::read_to_string(manifest_dir.join("ui/settingswindow.slint"))
-            .expect("ui/settingswindow.slint must be readable");
-        let icons_slint = std::fs::read_to_string(manifest_dir.join("ui/icons.slint"))
-            .expect("ui/icons.slint must exist with native Slint Path icons");
+        let app_slint = include_str!("../ui/appwindow.slint");
+        let settings_slint = include_str!("../ui/settingswindow.slint");
+        let icons_slint = include_str!("../ui/icons.slint");
 
         for (name, content) in [
-            ("ui/appwindow.slint", &app_slint),
-            ("ui/settingswindow.slint", &settings_slint),
-            ("ui/icons.slint", &icons_slint),
+            ("ui/appwindow.slint", app_slint),
+            ("ui/settingswindow.slint", settings_slint),
+            ("ui/icons.slint", icons_slint),
         ] {
             assert!(
                 !content.contains(".svg"),

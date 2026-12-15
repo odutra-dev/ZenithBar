@@ -12,7 +12,11 @@ pub fn compute_dock_geometry(
     scale: f32,
     monitor: &MonitorDevice,
 ) -> (i32, i32, i32, i32) {
-    let s = if scale > 0.0 && scale.is_finite() { scale } else { 1.0 };
+    let s = if scale > 0.0 && scale.is_finite() {
+        scale
+    } else {
+        1.0
+    };
     let physical_w = (logical_width.clamp(180, 360) as f32 * s).round() as i32;
     let x = match edge {
         DockEdge::Left => monitor.work_left,
@@ -78,7 +82,8 @@ pub fn sanitize_frameless_style(style: u32, force_visible: bool) -> u32 {
 pub fn sanitize_frameless_exstyle(exstyle: u32, click_through: Option<bool>) -> u32 {
     // Strip WS_EX_APPWINDOW and non-client edge styles (DLGMODALFRAME, WINDOWEDGE,
     // CLIENTEDGE, STATICEDGE) and enforce WS_EX_TOOLWINDOW.
-    const STRIP_EXSTYLE_MASK: u32 = 0x0004_0000 | 0x0000_0001 | 0x0000_0100 | 0x0000_0200 | 0x0002_0000;
+    const STRIP_EXSTYLE_MASK: u32 =
+        0x0004_0000 | 0x0000_0001 | 0x0000_0100 | 0x0000_0200 | 0x0002_0000;
     const WS_EX_TOOLWINDOW_BIT: u32 = 0x0000_0080;
     const WS_EX_TRANSPARENT_BIT: u32 = 0x0000_0020;
 
@@ -95,18 +100,18 @@ pub fn sanitize_frameless_exstyle(exstyle: u32, click_through: Option<bool>) -> 
 
 #[cfg(target_os = "windows")]
 pub mod win32 {
-    use super::{sanitize_frameless_exstyle, sanitize_frameless_style, DockEdge};
+    use super::{DockEdge, sanitize_frameless_exstyle, sanitize_frameless_style};
     use crate::monitor::MonitorDevice;
     use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_EXCLUDED_FROM_PEEK};
+    use windows::Win32::Graphics::Dwm::{DWMWA_EXCLUDED_FROM_PEEK, DwmSetWindowAttribute};
     use windows::Win32::UI::Shell::{
-        SHAppBarMessage, APPBARDATA, ABE_LEFT, ABE_RIGHT, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE,
-        ABM_SETPOS,
+        ABE_LEFT, ABE_RIGHT, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
+        SHAppBarMessage,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-        GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_SHOWWINDOW,
-        SW_HIDE, SW_SHOW,
+        GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, SW_HIDE, SW_SHOW,
+        SWP_FRAMECHANGED, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+        ShowWindow,
     };
 
     pub struct AppBarManager {
@@ -299,12 +304,13 @@ pub mod win32 {
                     DockEdge::Right => ABE_RIGHT,
                 };
 
-                let scale = if self.monitor.scale_factor > 0.0 && self.monitor.scale_factor.is_finite() {
-                    self.monitor.scale_factor
-                } else {
-                    let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd);
-                    if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 }
-                };
+                let scale =
+                    if self.monitor.scale_factor > 0.0 && self.monitor.scale_factor.is_finite() {
+                        self.monitor.scale_factor
+                    } else {
+                        let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd);
+                        if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 }
+                    };
                 let (x, y, physical_w, h) =
                     super::compute_dock_geometry(self.edge, self.width, scale, &self.monitor);
                 let w = physical_w;
@@ -350,7 +356,9 @@ pub mod win32 {
                     abd.rc.top,
                     abd.rc.right - abd.rc.left,
                     abd.rc.bottom - abd.rc.top,
-                    SWP_SHOWWINDOW | SWP_FRAMECHANGED | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE,
+                    SWP_SHOWWINDOW
+                        | SWP_FRAMECHANGED
+                        | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE,
                 );
 
                 use windows::Win32::Graphics::Gdi::{InvalidateRect, UpdateWindow};
@@ -389,13 +397,13 @@ pub mod win32 {
 
 #[cfg(not(target_os = "windows"))]
 pub mod win32 {
-    use super::{compute_dock_geometry, compute_x11_strut_partial, DockEdge};
+    use super::{DockEdge, compute_dock_geometry, compute_x11_strut_partial};
     use crate::monitor::MonitorDevice;
+    use slint::ComponentHandle;
+    use slint::winit_030::WinitWindowAccessor;
     use slint::winit_030::winit::dpi::{PhysicalPosition, PhysicalSize};
     use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use slint::winit_030::winit::window::WindowLevel;
-    use slint::winit_030::WinitWindowAccessor;
-    use slint::ComponentHandle;
 
     pub struct AppBarManager {
         edge: DockEdge,
@@ -416,8 +424,8 @@ pub mod win32 {
             always_top: bool,
             click_through: bool,
         ) -> Self {
-            let session_type = std::env::var("XDG_SESSION_TYPE")
-                .unwrap_or_else(|_| "unknown".to_string());
+            let session_type =
+                std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "unknown".to_string());
             crate::log_msg(&format!(
                 "[Linux Desktop] Initialized AppBar manager (Session: {}, Edge: {:?}, Width: {}px)",
                 session_type, edge, width
@@ -667,9 +675,7 @@ pub mod win32 {
             if let Some(a) = intern_atom(&conn, b"_NET_WM_STATE_STICKY") {
                 states.push(a);
             }
-            if always_top
-                && let Some(a) = intern_atom(&conn, b"_NET_WM_STATE_ABOVE")
-            {
+            if always_top && let Some(a) = intern_atom(&conn, b"_NET_WM_STATE_ABOVE") {
                 states.push(a);
             }
             if !states.is_empty() {

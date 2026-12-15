@@ -136,7 +136,12 @@ fn classify_hwinfo_cpu_temp_priority(label: &str) -> Option<u8> {
 }
 
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn parse_hwinfo_readings_slice(bytes: &[u8], offset: usize, elem_size: usize, count: usize) -> Option<ShmSensorSample> {
+fn parse_hwinfo_readings_slice(
+    bytes: &[u8],
+    offset: usize,
+    elem_size: usize,
+    count: usize,
+) -> Option<ShmSensorSample> {
     let required = offset.checked_add(count.checked_mul(elem_size)?)?;
     if bytes.len() < required {
         return None;
@@ -243,11 +248,11 @@ pub(crate) fn parse_coretemp_shm_bytes(bytes: &[u8]) -> Option<f32> {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::System::Memory::{
-        MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS,
+        FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, OpenFileMappingW, UnmapViewOfFile,
     };
+    use windows::core::{PCWSTR, w};
 
     struct MappingHandle(HANDLE);
 
@@ -294,9 +299,7 @@ mod win_impl {
                 return out;
             }
 
-            if need_cpu_temp
-                && let Some(zenith_temp) = read_zenith_sensor_shm()
-            {
+            if need_cpu_temp && let Some(zenith_temp) = read_zenith_sensor_shm() {
                 if !self.logged_zenith_shm {
                     self.logged_zenith_shm = true;
                     crate::log_msg("[SHM Win] ZenithBarSensor Shared Memory detectada.");
@@ -333,7 +336,7 @@ mod win_impl {
     }
 
     fn read_zenith_sensor_shm() -> Option<f32> {
-        use crate::telemetry::pawnio_win::{now_unix_ms, parse_zenith_shm_bytes, ZenithSensorShm};
+        use crate::telemetry::pawnio_win::{ZenithSensorShm, now_unix_ms, parse_zenith_shm_bytes};
         unsafe {
             let handle = open_mapping_candidates(&[
                 w!("Global\\ZenithBar_SensorShm"),
@@ -461,7 +464,10 @@ mod tests {
 
     #[test]
     fn c_bytes_to_lowercase_handles_nul_and_unterminated_slices() {
-        assert_eq!(c_bytes_to_lowercase(b"CPU (Tctl/Tdie)\0garbage"), "cpu (tctl/tdie)");
+        assert_eq!(
+            c_bytes_to_lowercase(b"CPU (Tctl/Tdie)\0garbage"),
+            "cpu (tctl/tdie)"
+        );
         assert_eq!(c_bytes_to_lowercase(b"GPU Clock"), "gpu clock");
         assert_eq!(c_bytes_to_lowercase(&[]), "");
     }
@@ -594,7 +600,9 @@ mod tests {
         }
 
         let sample = parse_hwinfo_shm_bytes(&buf).expect("valid HWiNFO buffer must parse");
-        let cpu_t = sample.cpu_temp_c.expect("CPU Die (average) in F should parse");
+        let cpu_t = sample
+            .cpu_temp_c
+            .expect("CPU Die (average) in F should parse");
         assert!((cpu_t - 65.0).abs() < 0.05);
     }
 }

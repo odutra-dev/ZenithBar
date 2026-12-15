@@ -179,22 +179,54 @@ pub struct AppConfig {
     pub pawnio_prompt_dismissed: bool,
 }
 
-fn default_dock_edge() -> String { "Right".to_string() }
-fn default_screen_index() -> usize { 0 }
-fn default_culture() -> String { "en-US".to_string() }
-fn default_true() -> bool { true }
-fn default_false() -> bool { false }
-fn default_zero_i32() -> i32 { 0 }
-fn default_ui_scale() -> f32 { 1.0 }
-fn default_polling_interval() -> u64 { 1000 }
-fn default_sidebar_width() -> u32 { 300 }
-fn default_bg_color() -> String { "#0f1015".to_string() }
-fn default_bg_opacity() -> f32 { 0.95 }
-fn default_text_align() -> String { "Left".to_string() }
-fn default_font_size() -> u32 { 14 }
-fn default_font_color() -> String { "#ffffff".to_string() }
-fn default_alert_color() -> String { "#ef4444".to_string() }
-fn default_date_format() -> String { "Normal".to_string() }
+fn default_dock_edge() -> String {
+    "Right".to_string()
+}
+fn default_screen_index() -> usize {
+    0
+}
+fn default_culture() -> String {
+    "en-US".to_string()
+}
+fn default_true() -> bool {
+    true
+}
+fn default_false() -> bool {
+    false
+}
+fn default_zero_i32() -> i32 {
+    0
+}
+fn default_ui_scale() -> f32 {
+    1.0
+}
+fn default_polling_interval() -> u64 {
+    1000
+}
+fn default_sidebar_width() -> u32 {
+    300
+}
+fn default_bg_color() -> String {
+    "#0f1015".to_string()
+}
+fn default_bg_opacity() -> f32 {
+    0.95
+}
+fn default_text_align() -> String {
+    "Left".to_string()
+}
+fn default_font_size() -> u32 {
+    14
+}
+fn default_font_color() -> String {
+    "#ffffff".to_string()
+}
+fn default_alert_color() -> String {
+    "#ef4444".to_string()
+}
+fn default_date_format() -> String {
+    "Normal".to_string()
+}
 fn default_module_order() -> Vec<String> {
     vec![
         "cpu".to_string(),
@@ -204,12 +236,24 @@ fn default_module_order() -> Vec<String> {
         "network".to_string(),
     ]
 }
-fn default_alert_temp() -> u32 { DEFAULT_ALERT_TEMP_C }
-fn default_renderer_mode() -> String { "Auto".to_string() }
-fn default_theme_mode() -> String { "Dark".to_string() }
-fn default_backdrop_mode() -> String { "Acrylic".to_string() }
-fn default_toggle_hotkey() -> String { "Ctrl+Shift+S".to_string() }
-fn default_empty_string() -> String { String::new() }
+fn default_alert_temp() -> u32 {
+    DEFAULT_ALERT_TEMP_C
+}
+fn default_renderer_mode() -> String {
+    "Auto".to_string()
+}
+fn default_theme_mode() -> String {
+    "Dark".to_string()
+}
+fn default_backdrop_mode() -> String {
+    "Acrylic".to_string()
+}
+fn default_toggle_hotkey() -> String {
+    "Ctrl+Shift+S".to_string()
+}
+fn default_empty_string() -> String {
+    String::new()
+}
 
 pub fn normalize_renderer_mode(s: &str) -> String {
     match s.trim().to_ascii_lowercase().as_str() {
@@ -433,60 +477,78 @@ impl AppConfig {
         cfg
     }
 
-    pub(crate) fn load_from_paths(settings_path: &Path, legacy_toml: Option<&Path>) -> (Self, bool) {
+    pub(crate) fn load_from_paths(
+        settings_path: &Path,
+        legacy_toml: Option<&Path>,
+    ) -> (Self, bool) {
         if let Ok(content) = fs::read_to_string(settings_path)
-            && let Ok(mut cfg) = serde_json::from_str::<Self>(&content) {
-                cfg.polling_interval = cfg.polling_interval.clamp(100, 10_000);
-                cfg.sidebar_width = cfg.sidebar_width.clamp(180, 360);
-                cfg.cpu_alert_temp = cfg.cpu_alert_temp.clamp(MIN_ALERT_TEMP_C, MAX_ALERT_TEMP_C);
-                cfg.gpu_alert_temp = cfg.gpu_alert_temp.clamp(MIN_ALERT_TEMP_C, MAX_ALERT_TEMP_C);
-                cfg.module_order = normalize_module_order(&cfg.module_order);
-                cfg.renderer_mode = normalize_renderer_mode(&cfg.renderer_mode);
-                cfg.theme_mode = normalize_theme_mode(&cfg.theme_mode);
-                cfg.backdrop_mode = normalize_backdrop_mode(&cfg.backdrop_mode);
-                cfg.bg_opacity = normalize_bg_opacity(cfg.bg_opacity);
-                return (cfg, false);
-            }
+            && let Ok(mut cfg) = serde_json::from_str::<Self>(&content)
+        {
+            cfg.polling_interval = cfg.polling_interval.clamp(100, 10_000);
+            cfg.sidebar_width = cfg.sidebar_width.clamp(180, 360);
+            cfg.cpu_alert_temp = cfg.cpu_alert_temp.clamp(MIN_ALERT_TEMP_C, MAX_ALERT_TEMP_C);
+            cfg.gpu_alert_temp = cfg.gpu_alert_temp.clamp(MIN_ALERT_TEMP_C, MAX_ALERT_TEMP_C);
+            cfg.module_order = normalize_module_order(&cfg.module_order);
+            cfg.renderer_mode = normalize_renderer_mode(&cfg.renderer_mode);
+            cfg.theme_mode = normalize_theme_mode(&cfg.theme_mode);
+            cfg.backdrop_mode = normalize_backdrop_mode(&cfg.backdrop_mode);
+            cfg.bg_opacity = normalize_bg_opacity(cfg.bg_opacity);
+            return (cfg, false);
+        }
 
         // Caso exista um config.toml legado da versão anterior, migra automaticamente
         if let Some(toml_legacy) = legacy_toml
             && toml_legacy.exists()
-                && let Ok(content) = fs::read_to_string(toml_legacy) {
-                    #[derive(Deserialize)]
-                    struct LegacyConfig {
-                        refresh_interval_ms: Option<u64>,
-                        dock_right: Option<bool>,
-                        use_appbar: Option<bool>,
-                        bar_width: Option<u32>,
-                        monitor_index: Option<usize>,
-                        show_all_disks: Option<bool>,
-                        show_gpu: Option<bool>,
-                        show_sparklines: Option<bool>,
-                    }
-                    if let Ok(legacy) = toml::from_str::<LegacyConfig>(&content) {
-                        let mut cfg = Self::default();
-                        if let Some(r) = legacy.refresh_interval_ms {
-                            cfg.polling_interval = r.clamp(100, 10_000);
-                        }
-                        if let Some(d) = legacy.dock_right { cfg.set_dock_right(d); }
-                        if let Some(u) = legacy.use_appbar { cfg.use_app_bar = u; }
-                        if let Some(w) = legacy.bar_width { cfg.sidebar_width = w.clamp(180, 360); }
-                        if let Some(m) = legacy.monitor_index { cfg.screen_index = m; }
-                        if let Some(ad) = legacy.show_all_disks { cfg.show_all_disks = ad; }
-                        if let Some(g) = legacy.show_gpu { cfg.enable_gpu = g; }
-                        if let Some(s) = legacy.show_sparklines { cfg.show_sparklines = s; }
-                        cfg.sidebar_width = cfg.sidebar_width.clamp(180, 360);
-                        return (cfg, true);
-                    }
+            && let Ok(content) = fs::read_to_string(toml_legacy)
+        {
+            #[derive(Deserialize)]
+            struct LegacyConfig {
+                refresh_interval_ms: Option<u64>,
+                dock_right: Option<bool>,
+                use_appbar: Option<bool>,
+                bar_width: Option<u32>,
+                monitor_index: Option<usize>,
+                show_all_disks: Option<bool>,
+                show_gpu: Option<bool>,
+                show_sparklines: Option<bool>,
+            }
+            if let Ok(legacy) = toml::from_str::<LegacyConfig>(&content) {
+                let mut cfg = Self::default();
+                if let Some(r) = legacy.refresh_interval_ms {
+                    cfg.polling_interval = r.clamp(100, 10_000);
                 }
+                if let Some(d) = legacy.dock_right {
+                    cfg.set_dock_right(d);
+                }
+                if let Some(u) = legacy.use_appbar {
+                    cfg.use_app_bar = u;
+                }
+                if let Some(w) = legacy.bar_width {
+                    cfg.sidebar_width = w.clamp(180, 360);
+                }
+                if let Some(m) = legacy.monitor_index {
+                    cfg.screen_index = m;
+                }
+                if let Some(ad) = legacy.show_all_disks {
+                    cfg.show_all_disks = ad;
+                }
+                if let Some(g) = legacy.show_gpu {
+                    cfg.enable_gpu = g;
+                }
+                if let Some(s) = legacy.show_sparklines {
+                    cfg.show_sparklines = s;
+                }
+                cfg.sidebar_width = cfg.sidebar_width.clamp(180, 360);
+                return (cfg, true);
+            }
+        }
 
         (Self::default(), true)
     }
 
     pub(crate) fn save_to(&self, path: &Path) -> Result<(), std::io::Error> {
-        let serialized = serde_json::to_string_pretty(self).map_err(|e| {
-            std::io::Error::new(std::io::ErrorKind::InvalidData, e)
-        })?;
+        let serialized = serde_json::to_string_pretty(self)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         fs::write(path, serialized)
     }
 
@@ -527,7 +589,10 @@ impl AppConfig {
 
             if let Some(data_home) = std::env::var_os("XDG_DATA_HOME")
                 .map(std::path::PathBuf::from)
-                .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")))
+                .or_else(|| {
+                    std::env::var_os("HOME")
+                        .map(|h| std::path::PathBuf::from(h).join(".local/share"))
+                })
             {
                 let icon_dir = data_home.join("icons/hicolor/512x512/apps");
                 let icon_dest = icon_dir.join("zenithbar.png");
@@ -557,11 +622,11 @@ impl AppConfig {
 
     #[cfg(target_os = "windows")]
     pub fn apply_windows_startup(&self) {
-        use windows::core::HSTRING;
         use windows::Win32::System::Registry::{
-            RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY_CURRENT_USER,
-            KEY_SET_VALUE, REG_SZ,
+            HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegDeleteValueW, RegOpenKeyExW,
+            RegSetValueExW,
         };
+        use windows::core::HSTRING;
 
         unsafe {
             let mut hkey = windows::Win32::System::Registry::HKEY::default();
@@ -580,18 +645,11 @@ impl AppConfig {
                 if self.run_at_startup {
                     if let Ok(exe_path) = std::env::current_exe() {
                         let path_str = format!("\"{}\"", exe_path.to_string_lossy());
-                        let wide: Vec<u16> = path_str.encode_utf16().chain(std::iter::once(0)).collect();
-                        let bytes: &[u8] = std::slice::from_raw_parts(
-                            wide.as_ptr() as *const u8,
-                            wide.len() * 2,
-                        );
-                        let _ = RegSetValueExW(
-                            hkey,
-                            &key_name,
-                            Some(0),
-                            REG_SZ,
-                            Some(bytes),
-                        );
+                        let wide: Vec<u16> =
+                            path_str.encode_utf16().chain(std::iter::once(0)).collect();
+                        let bytes: &[u8] =
+                            std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2);
+                        let _ = RegSetValueExW(hkey, &key_name, Some(0), REG_SZ, Some(bytes));
                     }
                 } else {
                     let _ = RegDeleteValueW(hkey, &key_name);
@@ -645,8 +703,17 @@ mod tests {
         assert_eq!(cfg.polling_interval, 1000);
         assert_eq!(cfg.sidebar_width, 300);
         assert_eq!(cfg.hotkey_toggle, "Ctrl+Shift+S");
-        assert_eq!(cfg.module_order, vec!["cpu", "ram", "gpu", "disks", "network"]);
-        assert!(cfg.enable_cpu && cfg.enable_ram && cfg.enable_gpu && cfg.enable_disks && cfg.enable_network);
+        assert_eq!(
+            cfg.module_order,
+            vec!["cpu", "ram", "gpu", "disks", "network"]
+        );
+        assert!(
+            cfg.enable_cpu
+                && cfg.enable_ram
+                && cfg.enable_gpu
+                && cfg.enable_disks
+                && cfg.enable_network
+        );
     }
 
     #[test]
@@ -690,7 +757,11 @@ mod tests {
         assert_eq!(loaded.custom_cpu_name, "Ryzen 7");
 
         // Partial JSON fills remaining defaults and clamps sidebar width
-        fs::write(&settings_path, r#"{"SidebarWidth": 999, "ShowClock": false}"#).unwrap();
+        fs::write(
+            &settings_path,
+            r#"{"SidebarWidth": 999, "ShowClock": false}"#,
+        )
+        .unwrap();
         let (clamped, should_save) = AppConfig::load_from_paths(&settings_path, None);
         assert!(!should_save);
         assert_eq!(clamped.sidebar_width, 360);
@@ -909,19 +980,21 @@ show_sparklines = false
         let exe_dir = unique_temp_dir("portable-exe");
         let cwd_dir = unique_temp_dir("portable-cwd");
         let exe_settings = exe_dir.join("Settings.json");
-        fs::write(&exe_settings, r#"{"BackdropMode":"Acrylic","BgOpacity":0.0}"#).unwrap();
+        fs::write(
+            &exe_settings,
+            r#"{"BackdropMode":"Acrylic","BgOpacity":0.0}"#,
+        )
+        .unwrap();
 
         // Simulates Windows Run autostart where CWD is System32 while Settings.json sits next to the exe
-        let resolved =
-            resolve_portable_file_path(Some(&exe_dir), Some(&cwd_dir), "Settings.json");
+        let resolved = resolve_portable_file_path(Some(&exe_dir), Some(&cwd_dir), "Settings.json");
         assert_eq!(resolved, Some(exe_settings.clone()));
 
         // Falls back to CWD if exe_dir has no portable file
         let cwd_settings = cwd_dir.join("Settings.json");
         fs::write(&cwd_settings, r#"{"BackdropMode":"Mica"}"#).unwrap();
         let _ = fs::remove_file(&exe_settings);
-        let fallback =
-            resolve_portable_file_path(Some(&exe_dir), Some(&cwd_dir), "Settings.json");
+        let fallback = resolve_portable_file_path(Some(&exe_dir), Some(&cwd_dir), "Settings.json");
         assert_eq!(fallback, Some(cwd_settings.clone()));
 
         // Returns None when neither directory contains Settings.json

@@ -9,15 +9,15 @@ pub use unix::SingleInstanceGuard;
 #[cfg(target_os = "windows")]
 mod win32 {
     use super::*;
-    use windows::core::{w, BOOL};
     use windows::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, WPARAM,
+        CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, WPARAM,
     };
     use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
-        SetForegroundWindow, ShowWindow, SW_SHOW,
+        SW_SHOW, SetForegroundWindow, ShowWindow,
     };
+    use windows::core::{BOOL, w};
 
     pub struct SingleInstanceGuard {
         handle: HANDLE,
@@ -112,7 +112,10 @@ mod win32 {
         }
 
         unsafe {
-            let _ = EnumWindows(Some(enum_proc), LPARAM(&mut data as *mut SearchData as isize));
+            let _ = EnumWindows(
+                Some(enum_proc),
+                LPARAM(&mut data as *mut SearchData as isize),
+            );
         }
         data.found
     }
@@ -161,9 +164,10 @@ mod unix {
 
     fn default_lock_path() -> PathBuf {
         if let Ok(runtime_dir) = std::env::var("XDG_RUNTIME_DIR")
-            && !runtime_dir.is_empty() {
-                return PathBuf::from(runtime_dir).join("zenithbar.lock");
-            }
+            && !runtime_dir.is_empty()
+        {
+            return PathBuf::from(runtime_dir).join("zenithbar.lock");
+        }
         std::env::temp_dir().join("zenithbar.lock")
     }
 
@@ -173,20 +177,28 @@ mod unix {
 
         #[test]
         fn prevents_second_instance_until_first_drops() {
-            let path = std::env::temp_dir()
-                .join(format!("zenithbar_single_instance_test_{}.lock", std::process::id()));
+            let path = std::env::temp_dir().join(format!(
+                "zenithbar_single_instance_test_{}.lock",
+                std::process::id()
+            ));
             let _ = std::fs::remove_file(&path);
 
             let first = SingleInstanceGuard::acquire_at(&path, Duration::ZERO);
             assert!(first.is_some(), "first instance must acquire lock");
 
             let second = SingleInstanceGuard::acquire_at(&path, Duration::ZERO);
-            assert!(second.is_none(), "second instance must be rejected while first is active");
+            assert!(
+                second.is_none(),
+                "second instance must be rejected while first is active"
+            );
 
             drop(first);
 
             let after_drop = SingleInstanceGuard::acquire_at(&path, Duration::ZERO);
-            assert!(after_drop.is_some(), "lock must be acquirable after first instance exits");
+            assert!(
+                after_drop.is_some(),
+                "lock must be acquirable after first instance exits"
+            );
             drop(after_drop);
 
             let _ = std::fs::remove_file(&path);
@@ -194,8 +206,10 @@ mod unix {
 
         #[test]
         fn restarted_instance_waits_for_previous_exit() {
-            let path = std::env::temp_dir()
-                .join(format!("zenithbar_restart_wait_test_{}.lock", std::process::id()));
+            let path = std::env::temp_dir().join(format!(
+                "zenithbar_restart_wait_test_{}.lock",
+                std::process::id()
+            ));
             let _ = std::fs::remove_file(&path);
 
             let first = SingleInstanceGuard::acquire_at(&path, Duration::ZERO).unwrap();
@@ -205,7 +219,10 @@ mod unix {
             });
 
             let restarted = SingleInstanceGuard::acquire_at(&path, Duration::from_secs(2));
-            assert!(restarted.is_some(), "restarted instance should acquire lock once old process exits");
+            assert!(
+                restarted.is_some(),
+                "restarted instance should acquire lock once old process exits"
+            );
             drop(restarted);
 
             let _ = std::fs::remove_file(&path);

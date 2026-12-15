@@ -1,6 +1,8 @@
 use std::collections::VecDeque;
 use std::time::Instant;
-use sysinfo::{Components, CpuRefreshKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System};
+use sysinfo::{
+    Components, CpuRefreshKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System,
+};
 
 mod disk_win;
 mod gpu_win;
@@ -122,7 +124,10 @@ impl TelemetryEngine {
 
         let disks = Disks::new_with_refreshed_list()
             .or_else(|_| Disks::new())
-            .unwrap_or_else(|_| Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing()).unwrap());
+            .unwrap_or_else(|_| {
+                Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing())
+                    .unwrap()
+            });
 
         let networks = Networks::new_with_refreshed_list()
             .or_else(|_| Networks::new())
@@ -156,7 +161,9 @@ impl TelemetryEngine {
             ext_ip_rx: None,
             last_net_check: Instant::now(),
             last_disk_check: Instant::now(),
-            last_ext_ip_check: Instant::now().checked_sub(std::time::Duration::from_secs(3600)).unwrap_or_else(Instant::now),
+            last_ext_ip_check: Instant::now()
+                .checked_sub(std::time::Duration::from_secs(3600))
+                .unwrap_or_else(Instant::now),
             prev_rx_bytes: 0,
             prev_tx_bytes: 0,
             cpu_history,
@@ -180,7 +187,10 @@ impl TelemetryEngine {
     pub fn reload_sensors(&mut self) {
         self.disks = Disks::new_with_refreshed_list()
             .or_else(|_| Disks::new())
-            .unwrap_or_else(|_| Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing()).unwrap());
+            .unwrap_or_else(|_| {
+                Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing())
+                    .unwrap()
+            });
         self.networks = Networks::new_with_refreshed_list()
             .or_else(|_| Networks::new())
             .unwrap_or_else(|_| Networks::new().unwrap());
@@ -223,7 +233,8 @@ impl TelemetryEngine {
 
         // Refresh external IP asynchronously every 30 minutes (or retry every 60s when unknown)
         let elapsed_ext = self.last_ext_ip_check.elapsed().as_secs();
-        let should_refresh_ext = elapsed_ext > 1800 || (self.external_ip == "--" && elapsed_ext > 60);
+        let should_refresh_ext =
+            elapsed_ext > 1800 || (self.external_ip == "--" && elapsed_ext > 60);
         if should_refresh_ext && self.ext_ip_rx.is_none() {
             self.last_ext_ip_check = Instant::now();
             let (tx, rx) = std::sync::mpsc::channel();
@@ -354,10 +365,10 @@ impl TelemetryEngine {
             .map(|c| (c.label().to_string(), c.temperature()))
             .collect();
         #[cfg(not(target_os = "windows"))]
-        cpu_candidates.extend(collect_linux_sysfs_cpu_temps_from(std::path::Path::new("/sys/class")));
-        let cpu_temp = select_cpu_temperature(
-            cpu_candidates.iter().map(|(l, t)| (l.as_str(), *t)),
-        );
+        cpu_candidates.extend(collect_linux_sysfs_cpu_temps_from(std::path::Path::new(
+            "/sys/class",
+        )));
+        let cpu_temp = select_cpu_temperature(cpu_candidates.iter().map(|(l, t)| (l.as_str(), *t)));
 
         self.cpu_history.pop_front();
         self.cpu_history.push_back(total_usage);
@@ -381,7 +392,11 @@ impl TelemetryEngine {
         let total = self.sys.total_memory() as f64 / (1024.0 * 1024.0 * 1024.0);
         let used = self.sys.used_memory() as f64 / (1024.0 * 1024.0 * 1024.0);
         let available = self.sys.available_memory() as f64 / (1024.0 * 1024.0 * 1024.0);
-        let percent = if total > 0.0 { (used / total) as f32 } else { 0.0 };
+        let percent = if total > 0.0 {
+            (used / total) as f32
+        } else {
+            0.0
+        };
 
         self.ram_history.pop_front();
         self.ram_history.push_back(percent.clamp(0.0, 1.0));
@@ -397,18 +412,29 @@ impl TelemetryEngine {
 
     pub fn sample_disks(&mut self) -> Vec<DiskSnapshot> {
         let now = Instant::now();
-        let elapsed = now.duration_since(self.last_disk_check).as_secs_f64().max(0.1);
+        let elapsed = now
+            .duration_since(self.last_disk_check)
+            .as_secs_f64()
+            .max(0.1);
         self.last_disk_check = now;
 
         #[cfg(target_os = "windows")]
-        let win_io = self.win_disk.as_mut().map(|d| d.sample()).unwrap_or_default();
+        let win_io = self
+            .win_disk
+            .as_mut()
+            .map(|d| d.sample())
+            .unwrap_or_default();
 
         let mut results = Vec::new();
         for disk in &self.disks {
             let total = disk.total_space() as f64 / (1024.0 * 1024.0 * 1024.0);
             let available = disk.available_space() as f64 / (1024.0 * 1024.0 * 1024.0);
             let used = (total - available).max(0.0);
-            let percent = if total > 0.0 { (used / total) as f32 } else { 0.0 };
+            let percent = if total > 0.0 {
+                (used / total) as f32
+            } else {
+                0.0
+            };
 
             let name = disk.name().to_string_lossy().to_string();
             let mount = disk.mount_point().to_string_lossy().to_string();
@@ -450,7 +476,10 @@ impl TelemetryEngine {
 
     pub fn sample_network(&mut self) -> NetworkSnapshot {
         let now = Instant::now();
-        let elapsed = now.duration_since(self.last_net_check).as_secs_f64().max(0.1);
+        let elapsed = now
+            .duration_since(self.last_net_check)
+            .as_secs_f64()
+            .max(0.1);
         self.last_net_check = now;
 
         let candidates: Vec<NetCandidate> = self
@@ -531,60 +560,66 @@ impl TelemetryEngine {
 
         // Fallback to nvidia-smi CLI if Windows NVML/ADL or Linux didn't fill full NVIDIA telemetry
         let needs_nvidia_cli = temp.is_none() || clock_ghz.is_none() || usage.is_none();
-        if needs_nvidia_cli && self.nvidia_smi_available != Some(false)
-            && let Some(nv) = query_nvidia_smi(&mut self.nvidia_smi_available) {
-                if !nv.name.is_empty() && name == "GPU do Sistema" {
-                    name = nv.name;
-                }
-                if usage.is_none() {
-                    usage = nv.usage;
-                }
-                if clock_ghz.is_none() {
-                    clock_ghz = nv.clock_ghz;
-                }
-                if vram_percent.is_none() {
-                    vram_used_gb = nv.vram_used_gb;
-                    vram_total_gb = nv.vram_total_gb;
-                    vram_percent = nv.vram_percent;
-                }
-                if temp.is_none() {
-                    temp = nv.temperature_c;
-                }
-                if fan_percent.is_none() {
-                    fan_percent = nv.fan_percent;
-                }
+        if needs_nvidia_cli
+            && self.nvidia_smi_available != Some(false)
+            && let Some(nv) = query_nvidia_smi(&mut self.nvidia_smi_available)
+        {
+            if !nv.name.is_empty() && name == "GPU do Sistema" {
+                name = nv.name;
             }
+            if usage.is_none() {
+                usage = nv.usage;
+            }
+            if clock_ghz.is_none() {
+                clock_ghz = nv.clock_ghz;
+            }
+            if vram_percent.is_none() {
+                vram_used_gb = nv.vram_used_gb;
+                vram_total_gb = nv.vram_total_gb;
+                vram_percent = nv.vram_percent;
+            }
+            if temp.is_none() {
+                temp = nv.temperature_c;
+            }
+            if fan_percent.is_none() {
+                fan_percent = nv.fan_percent;
+            }
+        }
 
         #[cfg(not(target_os = "windows"))]
-        if usage.is_none() && temp.is_none() && clock_ghz.is_none()
-            && let Some(sysfs_gpu) = query_linux_drm_gpu() {
-                if usage.is_none() {
-                    usage = sysfs_gpu.usage;
-                }
-                if clock_ghz.is_none() {
-                    clock_ghz = sysfs_gpu.clock_ghz;
-                }
-                if vram_percent.is_none() {
-                    vram_used_gb = sysfs_gpu.vram_used_gb;
-                    vram_total_gb = sysfs_gpu.vram_total_gb;
-                    vram_percent = sysfs_gpu.vram_percent;
-                }
-                if temp.is_none() {
-                    temp = sysfs_gpu.temperature_c;
-                }
-                if fan_percent.is_none() {
-                    fan_percent = sysfs_gpu.fan_percent;
-                }
+        if usage.is_none()
+            && temp.is_none()
+            && clock_ghz.is_none()
+            && let Some(sysfs_gpu) = query_linux_drm_gpu()
+        {
+            if usage.is_none() {
+                usage = sysfs_gpu.usage;
             }
+            if clock_ghz.is_none() {
+                clock_ghz = sysfs_gpu.clock_ghz;
+            }
+            if vram_percent.is_none() {
+                vram_used_gb = sysfs_gpu.vram_used_gb;
+                vram_total_gb = sysfs_gpu.vram_total_gb;
+                vram_percent = sysfs_gpu.vram_percent;
+            }
+            if temp.is_none() {
+                temp = sysfs_gpu.temperature_c;
+            }
+            if fan_percent.is_none() {
+                fan_percent = sysfs_gpu.fan_percent;
+            }
+        }
 
         if temp.is_none() {
             for comp in &self.components {
                 let label = comp.label().to_lowercase();
                 if (label.contains("gpu") || label.contains("graphics") || label.contains("amdgpu"))
-                    && let Some(t) = comp.temperature() {
-                        temp = Some(t);
-                        break;
-                    }
+                    && let Some(t) = comp.temperature()
+                {
+                    temp = Some(t);
+                    break;
+                }
             }
         }
 
@@ -745,7 +780,8 @@ fn query_linux_drm_gpu() -> Option<RawGpuTelemetry> {
             .ok()
             .and_then(|s| s.trim().parse::<f64>().ok());
 
-        let (vram_used_gb, vram_total_gb, vram_percent) = match (vram_used_bytes, vram_total_bytes) {
+        let (vram_used_gb, vram_total_gb, vram_percent) = match (vram_used_bytes, vram_total_bytes)
+        {
             (Some(u), Some(t)) if t > 0.0 => (
                 u / (1024.0 * 1024.0 * 1024.0),
                 t / (1024.0 * 1024.0 * 1024.0),
@@ -782,7 +818,11 @@ fn query_linux_drm_gpu() -> Option<RawGpuTelemetry> {
             }
         }
 
-        if usage.is_some() || temperature_c.is_some() || vram_percent.is_some() || clock_ghz.is_some() {
+        if usage.is_some()
+            || temperature_c.is_some()
+            || vram_percent.is_some()
+            || clock_ghz.is_some()
+        {
             return Some(RawGpuTelemetry {
                 name: String::new(),
                 usage,
@@ -878,7 +918,12 @@ fn select_primary_network(candidates: &[NetCandidate]) -> (String, String, u64, 
             total_rx,
             total_tx,
         ),
-        None => ("Rede".to_string(), "127.0.0.1".to_string(), total_rx, total_tx),
+        None => (
+            "Rede".to_string(),
+            "127.0.0.1".to_string(),
+            total_rx,
+            total_tx,
+        ),
     }
 }
 
@@ -939,10 +984,7 @@ fn classify_cpu_sensor_priority(label: &str) -> Option<u8> {
         || l.contains("cputin")
     {
         Some(1)
-    } else if l.contains("tctl")
-        || l.contains("package")
-        || l.contains("cpu")
-        || l.contains("core")
+    } else if l.contains("tctl") || l.contains("package") || l.contains("cpu") || l.contains("core")
     {
         Some(2)
     } else if l.contains("acpitz") {
@@ -992,21 +1034,22 @@ fn collect_linux_sysfs_cpu_temps_from(sys_class: &std::path::Path) -> Vec<(Strin
                     let fname = f.file_name().to_string_lossy().to_string();
                     if let Some(rest) = fname.strip_prefix("temp")
                         && let Some(id) = rest.strip_suffix("_input")
-                            && let Ok(raw_mc) = std::fs::read_to_string(f.path())
-                                .unwrap_or_default()
-                                .trim()
-                                .parse::<i32>()
-                            {
-                                let temp_label = std::fs::read_to_string(dir.join(format!("temp{}_label", id)))
-                                    .map(|s| s.trim().to_string())
-                                    .unwrap_or_default();
-                                let full_label = if temp_label.is_empty() {
-                                    format!("{} temp{}", chip_name, id)
-                                } else {
-                                    format!("{} {}", chip_name, temp_label)
-                                };
-                                out.push((full_label, Some(raw_mc as f32 / 1000.0)));
-                            }
+                        && let Ok(raw_mc) = std::fs::read_to_string(f.path())
+                            .unwrap_or_default()
+                            .trim()
+                            .parse::<i32>()
+                    {
+                        let temp_label =
+                            std::fs::read_to_string(dir.join(format!("temp{}_label", id)))
+                                .map(|s| s.trim().to_string())
+                                .unwrap_or_default();
+                        let full_label = if temp_label.is_empty() {
+                            format!("{} temp{}", chip_name, id)
+                        } else {
+                            format!("{} {}", chip_name, temp_label)
+                        };
+                        out.push((full_label, Some(raw_mc as f32 / 1000.0)));
+                    }
                 }
             }
         }
@@ -1059,9 +1102,10 @@ fn fetch_external_ip() -> String {
         .set("User-Agent", "ZenithBar")
         .call()
         && let Ok(body) = resp.into_string()
-            && let Some(ip) = parse_external_ip_body(&body) {
-                return ip;
-            }
+        && let Some(ip) = parse_external_ip_body(&body)
+    {
+        return ip;
+    }
     String::from("--")
 }
 

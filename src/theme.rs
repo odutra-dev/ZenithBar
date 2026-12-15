@@ -98,7 +98,11 @@ pub fn decode_win32_abgr(abgr: u32) -> (u8, u8, u8) {
 
 #[cfg(any(not(target_os = "windows"), test))]
 pub fn parse_linux_gnome_accent(name: &str) -> Option<(u8, u8, u8)> {
-    let clean = name.trim().trim_matches('\'').trim_matches('"').to_ascii_lowercase();
+    let clean = name
+        .trim()
+        .trim_matches('\'')
+        .trim_matches('"')
+        .to_ascii_lowercase();
     match clean.as_str() {
         "blue" => Some((53, 132, 228)),
         "teal" => Some((33, 144, 164)),
@@ -152,12 +156,12 @@ pub fn parse_kde_is_dark(content: &str) -> Option<bool> {
 
 #[cfg(target_os = "windows")]
 fn read_hkcu_dword(subkey: &str, value_name: &str) -> Option<u32> {
-    use windows::core::HSTRING;
     use windows::Win32::Foundation::ERROR_SUCCESS;
     use windows::Win32::System::Registry::{
-        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
-        REG_DWORD, REG_VALUE_TYPE,
+        HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW,
+        RegQueryValueExW,
     };
+    use windows::core::HSTRING;
 
     unsafe {
         let mut hkey = HKEY::default();
@@ -393,7 +397,10 @@ mod tests {
 
         assert_eq!(BackdropMode::from_str_lossy("Mica"), BackdropMode::Mica);
         assert_eq!(BackdropMode::from_str_lossy("sólido"), BackdropMode::Solid);
-        assert_eq!(BackdropMode::from_str_lossy("anything"), BackdropMode::Acrylic);
+        assert_eq!(
+            BackdropMode::from_str_lossy("anything"),
+            BackdropMode::Acrylic
+        );
 
         assert_eq!(RendererMode::from_str_lossy("GPU"), RendererMode::Gpu);
         assert_eq!(RendererMode::from_str_lossy("cpu"), RendererMode::Software);
@@ -403,8 +410,14 @@ mod tests {
     #[test]
     fn resolve_slint_renderer_name_respects_env_override_and_mode() {
         assert_eq!(resolve_slint_renderer_name(RendererMode::Auto, None), None);
-        assert_eq!(resolve_slint_renderer_name(RendererMode::Gpu, None), Some("femtovg"));
-        assert_eq!(resolve_slint_renderer_name(RendererMode::Software, None), Some("software"));
+        assert_eq!(
+            resolve_slint_renderer_name(RendererMode::Gpu, None),
+            Some("femtovg")
+        );
+        assert_eq!(
+            resolve_slint_renderer_name(RendererMode::Software, None),
+            Some("software")
+        );
         assert_eq!(
             resolve_slint_renderer_name(RendererMode::Software, Some("winit-femtovg")),
             None

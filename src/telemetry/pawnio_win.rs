@@ -55,10 +55,7 @@ pub(crate) fn parse_zenith_shm_bytes(bytes: &[u8], now_unix_ms: u64) -> Option<f
 
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(crate) fn amd_tctl_offset(cpu_name: &str) -> f32 {
-    if cpu_name.contains("1600X")
-        || cpu_name.contains("1700X")
-        || cpu_name.contains("1800X")
-    {
+    if cpu_name.contains("1600X") || cpu_name.contains("1700X") || cpu_name.contains("1800X") {
         -20.0
     } else if cpu_name.contains("Threadripper 19") || cpu_name.contains("Threadripper 29") {
         -27.0
@@ -138,48 +135,46 @@ pub(crate) fn select_release_asset_url(
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use std::ffi::{c_char, c_void, CString};
+    use std::ffi::{CString, c_char, c_void};
     use std::fs;
     use std::io::Read;
     use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
-    use windows::core::{w, PCSTR, PCWSTR};
     use windows::Win32::Foundation::{
-        CloseHandle, FreeLibrary, GetLastError, LocalFree, ERROR_SERVICE_ALREADY_RUNNING,
-        ERROR_SERVICE_DOES_NOT_EXIST, HANDLE, HLOCAL, HMODULE, INVALID_HANDLE_VALUE,
-        WAIT_OBJECT_0,
+        CloseHandle, ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_DOES_NOT_EXIST, FreeLibrary,
+        GetLastError, HANDLE, HLOCAL, HMODULE, INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0,
     };
     use windows::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
     use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
     use windows::Win32::Storage::FileSystem::{
         CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
+    use windows::Win32::System::IO::DeviceIoControl;
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows::Win32::System::Memory::{
-        CreateFileMappingW, MapViewOfFile, UnmapViewOfFile, FILE_MAP_ALL_ACCESS,
-        MEMORY_MAPPED_VIEW_ADDRESS, PAGE_READWRITE,
+        CreateFileMappingW, FILE_MAP_ALL_ACCESS, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
+        PAGE_READWRITE, UnmapViewOfFile,
     };
     use windows::Win32::System::Registry::{
-        RegOpenKeyExW, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY,
+        HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, RegOpenKeyExW,
     };
     use windows::Win32::System::Services::{
         ChangeServiceConfigW, CloseServiceHandle, ControlService, CreateServiceW, OpenSCManagerW,
-        OpenServiceW, QueryServiceStatus, RegisterServiceCtrlHandlerExW, SetServiceStatus,
-        StartServiceCtrlDispatcherW, StartServiceW, SC_MANAGER_ALL_ACCESS, SC_MANAGER_CONNECT,
-        SERVICE_ALL_ACCESS, SERVICE_AUTO_START, SERVICE_CONTROL_INTERROGATE,
-        SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP, SERVICE_ERROR_NORMAL,
-        SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START_PENDING, SERVICE_STATUS,
-        SERVICE_STATUS_HANDLE, SERVICE_STOPPED, SERVICE_STOP_PENDING, SERVICE_TABLE_ENTRYW,
-        SERVICE_WIN32_OWN_PROCESS,
+        OpenServiceW, QueryServiceStatus, RegisterServiceCtrlHandlerExW, SC_MANAGER_ALL_ACCESS,
+        SC_MANAGER_CONNECT, SERVICE_ALL_ACCESS, SERVICE_AUTO_START, SERVICE_CONTROL_INTERROGATE,
+        SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP, SERVICE_ERROR_NORMAL, SERVICE_QUERY_STATUS,
+        SERVICE_RUNNING, SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_HANDLE,
+        SERVICE_STOP_PENDING, SERVICE_STOPPED, SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
+        SetServiceStatus, StartServiceCtrlDispatcherW, StartServiceW,
     };
     use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
-    use windows::Win32::System::IO::DeviceIoControl;
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        MessageBoxW, MB_ICONERROR, MB_ICONINFORMATION, MB_OK, SW_SHOWNORMAL,
+        MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MessageBoxW, SW_SHOWNORMAL,
     };
+    use windows::core::{PCSTR, PCWSTR, w};
 
     const CREATE_NO_WINDOW: u32 = 0x08000000;
     const GENERIC_READ_ACCESS: u32 = 0x80000000;
@@ -218,8 +213,7 @@ mod win_impl {
     }
 
     fn program_files_pawnio_dll() -> PathBuf {
-        let pf = std::env::var("ProgramFiles")
-            .unwrap_or_else(|_| "C:\\Program Files".to_string());
+        let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".to_string());
         PathBuf::from(pf).join("PawnIO").join("PawnIOLib.dll")
     }
 
@@ -251,15 +245,16 @@ mod win_impl {
             let Ok(scm) = OpenSCManagerW(None, None, SC_MANAGER_CONNECT) else {
                 return false;
             };
-            let res = if let Ok(svc) = OpenServiceW(scm, w!("ZenithBarSensor"), SERVICE_QUERY_STATUS) {
-                let mut status = SERVICE_STATUS::default();
-                let running = QueryServiceStatus(svc, &mut status).is_ok()
-                    && status.dwCurrentState == SERVICE_RUNNING;
-                let _ = CloseServiceHandle(svc);
-                running
-            } else {
-                false
-            };
+            let res =
+                if let Ok(svc) = OpenServiceW(scm, w!("ZenithBarSensor"), SERVICE_QUERY_STATUS) {
+                    let mut status = SERVICE_STATUS::default();
+                    let running = QueryServiceStatus(svc, &mut status).is_ok()
+                        && status.dwCurrentState == SERVICE_RUNNING;
+                    let _ = CloseServiceHandle(svc);
+                    running
+                } else {
+                    false
+                };
             let _ = CloseServiceHandle(scm);
             res
         }
@@ -411,18 +406,22 @@ mod win_impl {
                 }
                 let module = loaded_mod?;
 
-                let open: FnPawnOpen = std::mem::transmute_copy(
-                    &GetProcAddress(module, PCSTR(c"pawnio_open".as_ptr().cast()))?,
-                );
-                let load: FnPawnLoad = std::mem::transmute_copy(
-                    &GetProcAddress(module, PCSTR(c"pawnio_load".as_ptr().cast()))?,
-                );
-                let execute: FnPawnExecute = std::mem::transmute_copy(
-                    &GetProcAddress(module, PCSTR(c"pawnio_execute".as_ptr().cast()))?,
-                );
-                let close: FnPawnClose = std::mem::transmute_copy(
-                    &GetProcAddress(module, PCSTR(c"pawnio_close".as_ptr().cast()))?,
-                );
+                let open: FnPawnOpen = std::mem::transmute_copy(&GetProcAddress(
+                    module,
+                    PCSTR(c"pawnio_open".as_ptr().cast()),
+                )?);
+                let load: FnPawnLoad = std::mem::transmute_copy(&GetProcAddress(
+                    module,
+                    PCSTR(c"pawnio_load".as_ptr().cast()),
+                )?);
+                let execute: FnPawnExecute = std::mem::transmute_copy(&GetProcAddress(
+                    module,
+                    PCSTR(c"pawnio_execute".as_ptr().cast()),
+                )?);
+                let close: FnPawnClose = std::mem::transmute_copy(&GetProcAddress(
+                    module,
+                    PCSTR(c"pawnio_close".as_ptr().cast()),
+                )?);
 
                 let mut handle = HANDLE::default();
                 if open(&mut handle) < 0 || handle.is_invalid() || handle.0.is_null() {
@@ -496,11 +495,7 @@ mod win_impl {
                         output.len(),
                         &mut ret_size,
                     );
-                    if hr >= 0 {
-                        Some(ret_size)
-                    } else {
-                        None
-                    }
+                    if hr >= 0 { Some(ret_size) } else { None }
                 },
                 PawnBackend::Direct { handle } => unsafe {
                     let name_bytes = fn_name.as_bytes();
@@ -601,7 +596,8 @@ mod win_impl {
             };
             if self.kind == PawnCpuKind::IntelMsr {
                 let mut out = [0u64; 1];
-                if let Some(n) = backend.execute("ioctl_read_msr", &[MSR_IA32_TEMPERATURE_TARGET], &mut out)
+                if let Some(n) =
+                    backend.execute("ioctl_read_msr", &[MSR_IA32_TEMPERATURE_TARGET], &mut out)
                     && n >= 1
                 {
                     self.tj_max_msr = Some(out[0]);
@@ -624,7 +620,8 @@ mod win_impl {
                         locked = wait == WAIT_OBJECT_0;
                     }
                     let mut out = [0u64; 1];
-                    let res = backend.execute("ioctl_read_smn", &[F17H_M01H_THM_TCON_CUR_TMP], &mut out);
+                    let res =
+                        backend.execute("ioctl_read_smn", &[F17H_M01H_THM_TCON_CUR_TMP], &mut out);
                     if locked && let Some(mtx) = self.pci_mutex {
                         unsafe {
                             let _ = ReleaseMutex(mtx);
@@ -638,13 +635,17 @@ mod win_impl {
                 }
                 PawnCpuKind::IntelMsr => {
                     let mut out = [0u64; 1];
-                    if let Some(n) = backend.execute("ioctl_read_msr", &[MSR_IA32_PACKAGE_THERM_STATUS], &mut out)
-                        && n >= 1
+                    if let Some(n) = backend.execute(
+                        "ioctl_read_msr",
+                        &[MSR_IA32_PACKAGE_THERM_STATUS],
+                        &mut out,
+                    ) && n >= 1
                         && let Some(t) = decode_intel_msr_temp(out[0], self.tj_max_msr)
                     {
                         return Some(t);
                     }
-                    if let Some(n) = backend.execute("ioctl_read_msr", &[MSR_IA32_THERM_STATUS], &mut out)
+                    if let Some(n) =
+                        backend.execute("ioctl_read_msr", &[MSR_IA32_THERM_STATUS], &mut out)
                         && n >= 1
                     {
                         return decode_intel_msr_temp(out[0], self.tj_max_msr);
@@ -734,7 +735,13 @@ mod win_impl {
             dest_dir.to_string_lossy().replace('\'', "''")
         );
         let ps_status = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_cmd])
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                &ps_cmd,
+            ])
             .creation_flags(CREATE_NO_WINDOW)
             .status()
             .map_err(|e| format!("Failed extracting zip archive: {}", e))?;
@@ -912,10 +919,8 @@ mod win_impl {
                 let mut sd = PSECURITY_DESCRIPTOR::default();
                 let sddl = w!("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;AU)");
                 if ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                    sddl,
-                    1, // SDDL_REVISION_1
-                    &mut sd,
-                    None,
+                    sddl, 1, // SDDL_REVISION_1
+                    &mut sd, None,
                 )
                 .is_err()
                 {
@@ -946,7 +951,13 @@ mod win_impl {
                     return None;
                 }
 
-                let view = MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, size_of::<ZenithSensorShm>());
+                let view = MapViewOfFile(
+                    handle,
+                    FILE_MAP_ALL_ACCESS,
+                    0,
+                    0,
+                    size_of::<ZenithSensorShm>(),
+                );
                 if view.Value.is_null() {
                     let _ = CloseHandle(handle);
                     return None;
@@ -1101,8 +1112,8 @@ mod win_impl {
 
 #[cfg(target_os = "windows")]
 pub use win_impl::{
-    is_sensor_service_running, launch_elevated_pawnio_setup, now_unix_ms, run_sensor_service_entry,
-    run_setup_pawnio_cli, PawnIoCpuReader,
+    PawnIoCpuReader, is_sensor_service_running, launch_elevated_pawnio_setup, now_unix_ms,
+    run_sensor_service_entry, run_setup_pawnio_cli,
 };
 
 #[cfg(test)]
@@ -1110,7 +1121,12 @@ mod tests {
     use super::*;
 
     fn shm_as_bytes(s: &ZenithSensorShm) -> &[u8] {
-        unsafe { std::slice::from_raw_parts(s as *const ZenithSensorShm as *const u8, size_of::<ZenithSensorShm>()) }
+        unsafe {
+            std::slice::from_raw_parts(
+                s as *const ZenithSensorShm as *const u8,
+                size_of::<ZenithSensorShm>(),
+            )
+        }
     }
 
     #[test]
@@ -1124,7 +1140,10 @@ mod tests {
             cpu_temp_c: 54.25,
             cpu_temp_valid: 1,
         };
-        assert_eq!(parse_zenith_shm_bytes(shm_as_bytes(&valid), now), Some(54.25));
+        assert_eq!(
+            parse_zenith_shm_bytes(shm_as_bytes(&valid), now),
+            Some(54.25)
+        );
 
         // Odd sequence means write in progress
         let mut writing = valid;
@@ -1146,7 +1165,8 @@ mod tests {
     fn decode_amd_zen_cur_tmp_handles_normal_and_offset_ranges() {
         // Normal range (temp_offset_flag = 0): 52.5 C -> raw bits [31:21] = 420 (420 * 125 = 52500 mC)
         let raw_normal = 420u32 << 21;
-        let t = decode_amd_zen_cur_tmp(raw_normal, "AMD Ryzen 7 5700G with Radeon Graphics").unwrap();
+        let t =
+            decode_amd_zen_cur_tmp(raw_normal, "AMD Ryzen 7 5700G with Radeon Graphics").unwrap();
         assert!((t - 52.5).abs() < 0.01);
 
         // Extended range (bit 19 set -> -49 C): raw temp = 100.0 C (800 << 21) -> 51.0 C
@@ -1165,7 +1185,10 @@ mod tests {
         // TjMax = 100 C (0x64 << 16), delta = 38 C (0x26 << 16), valid bit 31 = 1 -> 62 C
         let tj_msr = 0x64u64 << 16;
         let therm_status = (1u64 << 31) | (38u64 << 16);
-        assert_eq!(decode_intel_msr_temp(therm_status, Some(tj_msr)), Some(62.0));
+        assert_eq!(
+            decode_intel_msr_temp(therm_status, Some(tj_msr)),
+            Some(62.0)
+        );
 
         // Invalid bit 31 = 0 -> None
         assert_eq!(decode_intel_msr_temp(38u64 << 16, Some(tj_msr)), None);
@@ -1173,9 +1196,18 @@ mod tests {
 
     #[test]
     fn classify_cpu_arch_and_release_asset_matching() {
-        assert_eq!(classify_cpu_arch_kind("AuthenticAMD", 0x19), PawnCpuKind::AmdFamily17);
-        assert_eq!(classify_cpu_arch_kind("GenuineIntel", 0x06), PawnCpuKind::IntelMsr);
-        assert_eq!(classify_cpu_arch_kind("AuthenticAMD", 0x15), PawnCpuKind::Unsupported);
+        assert_eq!(
+            classify_cpu_arch_kind("AuthenticAMD", 0x19),
+            PawnCpuKind::AmdFamily17
+        );
+        assert_eq!(
+            classify_cpu_arch_kind("GenuineIntel", 0x06),
+            PawnCpuKind::IntelMsr
+        );
+        assert_eq!(
+            classify_cpu_arch_kind("AuthenticAMD", 0x15),
+            PawnCpuKind::Unsupported
+        );
 
         let payload = serde_json::json!({
             "assets": [

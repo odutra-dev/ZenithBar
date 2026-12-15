@@ -2,7 +2,9 @@ use std::collections::HashMap;
 
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub fn normalize_drive_key(raw: &str) -> String {
-    raw.trim().trim_end_matches(['\\', '/']).to_ascii_uppercase()
+    raw.trim()
+        .trim_end_matches(['\\', '/'])
+        .to_ascii_uppercase()
 }
 
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
@@ -33,11 +35,11 @@ pub(crate) fn aggregate_disk_io_samples(
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use windows::core::w;
     use windows::Win32::System::Performance::{
-        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhOpenQueryW, PDH_HCOUNTER,
-        PDH_HQUERY,
+        PDH_HCOUNTER, PDH_HQUERY, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
+        PdhOpenQueryW,
     };
+    use windows::core::w;
 
     pub struct WindowsDiskIoMonitor {
         hquery: PDH_HQUERY,
@@ -78,8 +80,16 @@ mod win_impl {
                 let _ = PdhCollectQueryData(hquery);
                 Some(Self {
                     hquery,
-                    hcounter_read: if read_ok { hcounter_read } else { PDH_HCOUNTER::default() },
-                    hcounter_write: if write_ok { hcounter_write } else { PDH_HCOUNTER::default() },
+                    hcounter_read: if read_ok {
+                        hcounter_read
+                    } else {
+                        PDH_HCOUNTER::default()
+                    },
+                    hcounter_write: if write_ok {
+                        hcounter_write
+                    } else {
+                        PDH_HCOUNTER::default()
+                    },
                     initialized: false,
                 })
             }
@@ -97,13 +107,15 @@ mod win_impl {
                 }
 
                 let read_items = if !self.hcounter_read.is_invalid() {
-                    super::super::gpu_win::read_pdh_double_array(self.hcounter_read).unwrap_or_default()
+                    super::super::gpu_win::read_pdh_double_array(self.hcounter_read)
+                        .unwrap_or_default()
                 } else {
                     Vec::new()
                 };
 
                 let write_items = if !self.hcounter_write.is_invalid() {
-                    super::super::gpu_win::read_pdh_double_array(self.hcounter_write).unwrap_or_default()
+                    super::super::gpu_win::read_pdh_double_array(self.hcounter_write)
+                        .unwrap_or_default()
                 } else {
                     Vec::new()
                 };

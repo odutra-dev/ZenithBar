@@ -68,27 +68,27 @@ pub fn resolve_frameless_message_action(msg: u32, _wparam: usize) -> FramelessMe
 #[cfg(target_os = "windows")]
 pub mod win32 {
     use super::{
-        is_backdrop_reapply_message, resolve_frameless_message_action, FramelessMessageAction,
-        TrayEvents,
+        FramelessMessageAction, TrayEvents, is_backdrop_reapply_message,
+        resolve_frameless_message_action,
     };
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-    use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
-    use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
+    use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Shell::{
-        DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, Shell_NotifyIconW,
-        NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+        DefSubclassProc, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+        RemoveWindowSubclass, SetWindowSubclass, Shell_NotifyIconW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetForegroundWindow,
-        GetSystemMetrics, LoadIconW, LoadImageW, RegisterWindowMessageW, SetForegroundWindow,
-        SetWindowPos, TrackPopupMenuEx, GWL_EXSTYLE, GWL_STYLE, HICON, HWND_BOTTOM,
-        HWND_NOTOPMOST, HWND_TOPMOST, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED,
-        MF_SEPARATOR, MF_STRING, SM_CXSMICON, SM_CYSMICON, STYLESTRUCT, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, TPM_BOTTOMALIGN, TPM_RIGHTBUTTON, WM_APP, WM_LBUTTONDBLCLK,
-        WM_LBUTTONUP, WM_RBUTTONUP, WM_USER,
+        AppendMenuW, CreatePopupMenu, DestroyMenu, GWL_EXSTYLE, GWL_STYLE, GetCursorPos,
+        GetForegroundWindow, GetSystemMetrics, HICON, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST,
+        IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, LoadIconW, LoadImageW,
+        MF_SEPARATOR, MF_STRING, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, STYLESTRUCT,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos, TPM_BOTTOMALIGN,
+        TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP,
+        WM_USER,
     };
+    use windows::core::{PCWSTR, w};
 
     pub const WM_APPBAR_CALLBACK: u32 = WM_USER + 102;
     pub const WM_SHOW_EXISTING_INSTANCE: u32 = WM_USER + 103;
@@ -147,7 +147,10 @@ pub mod win32 {
     }
 
     pub fn get_tray_culture() -> String {
-        TRAY_CULTURE.read().map(|g| g.clone()).unwrap_or_else(|_| "en-US".to_string())
+        TRAY_CULTURE
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| "en-US".to_string())
     }
 
     pub struct TrayIcon {
@@ -197,7 +200,9 @@ pub mod win32 {
             unsafe {
                 let icon = Self::load_app_icon();
                 let mut tip = [0u16; 128];
-                let title = "ZenithBar - Hardware Diagnostics\0".encode_utf16().collect::<Vec<u16>>();
+                let title = "ZenithBar - Hardware Diagnostics\0"
+                    .encode_utf16()
+                    .collect::<Vec<u16>>();
                 for (i, c) in title.iter().take(127).enumerate() {
                     tip[i] = *c;
                 }
@@ -220,13 +225,8 @@ pub mod win32 {
                 // garantindo bloqueio de barra não-cliente e re-registro em TaskbarCreated.
                 let taskbar_msg = RegisterWindowMessageW(w!("TaskbarCreated"));
                 TASKBAR_CREATED_MSG.store(taskbar_msg, Ordering::SeqCst);
-                if SetWindowSubclass(
-                    self.hwnd,
-                    Some(tray_subclass_proc),
-                    TRAY_SUBCLASS_ID,
-                    0,
-                )
-                .as_bool()
+                if SetWindowSubclass(self.hwnd, Some(tray_subclass_proc), TRAY_SUBCLASS_ID, 0)
+                    .as_bool()
                 {
                     self.subclassed = true;
                 }
@@ -262,9 +262,12 @@ pub mod win32 {
             if !self.hwnd.0.is_null() {
                 unsafe {
                     if self.is_added || self.subclassed {
-                        for id in
-                            [HOTKEY_TOGGLE_ID, HOTKEY_EDGE_ID, HOTKEY_SCREEN_ID, HOTKEY_APPBAR_ID]
-                        {
+                        for id in [
+                            HOTKEY_TOGGLE_ID,
+                            HOTKEY_EDGE_ID,
+                            HOTKEY_SCREEN_ID,
+                            HOTKEY_APPBAR_ID,
+                        ] {
                             let _ = UnregisterHotKey(self.hwnd, id);
                         }
                     }
@@ -278,14 +281,70 @@ pub mod win32 {
                         let _ = Shell_NotifyIconW(NIM_DELETE, &mut nid);
                     }
                     if self.subclassed {
-                        let _ =
-                            RemoveWindowSubclass(self.hwnd, Some(tray_subclass_proc), TRAY_SUBCLASS_ID);
+                        let _ = RemoveWindowSubclass(
+                            self.hwnd,
+                            Some(tray_subclass_proc),
+                            TRAY_SUBCLASS_ID,
+                        );
                     }
                 }
                 self.is_added = false;
                 self.subclassed = false;
             }
         }
+    }
+
+    // Run separately with --ignored --test-threads=1 on an interactive Windows desktop.
+    #[test]
+    #[ignore = "opens a window and temporarily reserves desktop space"]
+    fn windows_desktop_smoke() {
+        use slint::ComponentHandle;
+        use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+
+        let ui = crate::AppWindow::new().unwrap();
+        ui.show().unwrap();
+        // Let Winit create the native window and render the first frame.
+        slint::Timer::single_shot(std::time::Duration::from_millis(800), || {
+            slint::quit_event_loop().unwrap();
+        });
+        slint::run_event_loop().unwrap();
+
+        // Use this test's window even if another ZenithBar instance is running.
+        use slint::winit_030::WinitWindowAccessor;
+        let raw = ui
+            .window()
+            .with_winit_window(|window| {
+                let RawWindowHandle::Win32(native) = window.window_handle().unwrap().as_raw()
+                else {
+                    panic!("expected a Win32 window");
+                };
+                native.hwnd.get()
+            })
+            .expect("expected a mapped Winit window");
+        let hwnd = HWND(raw as *mut _);
+        let monitor = crate::list_monitors()
+            .into_iter()
+            .next()
+            .expect("no monitor");
+        let mut bar =
+            crate::AppBarManager::new(raw, crate::DockEdge::Left, 220, monitor, false, false);
+        assert!(bar.register());
+        let report = crate::dwm::win32::apply_fluent_effects(raw, "mica", true, false);
+        assert_eq!(report.failure_summary(), None);
+        let mut tray = TrayIcon::new(raw);
+        assert!(tray.init() && tray.is_added && tray.subclassed);
+
+        assert!(unsafe { IsWindowVisible(hwnd) }.as_bool());
+        let frame = ui.window().take_snapshot().unwrap();
+        assert!(frame.as_slice().windows(2).any(|pair| pair[0] != pair[1]));
+        bar.hide_window();
+        assert!(!unsafe { IsWindowVisible(hwnd) }.as_bool());
+        bar.show_window();
+        assert!(unsafe { IsWindowVisible(hwnd) }.as_bool());
+        tray.remove();
+        bar.unregister();
+        ui.hide().unwrap();
     }
 
     impl Drop for TrayIcon {
@@ -382,7 +441,8 @@ pub mod win32 {
                             } else {
                                 0
                             };
-                            let own_mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0 as isize;
+                            let own_mon =
+                                MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0 as isize;
                             super::should_demote_for_fullscreen(true, fg_mon, own_mon)
                         };
                         if same_monitor {
@@ -437,7 +497,9 @@ pub mod win32 {
             let event = lparam.0 as u32;
             match event {
                 WM_RBUTTONUP => {
-                    unsafe { show_tray_menu(hwnd); }
+                    unsafe {
+                        show_tray_menu(hwnd);
+                    }
                     return LRESULT(0);
                 }
                 WM_LBUTTONDBLCLK => {
@@ -466,7 +528,11 @@ pub mod win32 {
             };
 
             let culture = get_tray_culture();
-            let s = crate::i18n::load_locale(if culture.is_empty() { "en-US" } else { &culture });
+            let s = crate::i18n::load_locale(if culture.is_empty() {
+                "en-US"
+            } else {
+                &culture
+            });
 
             let w_toggle = to_wide(&s.tray_toggle);
             let w_settings = to_wide(&s.tray_settings);
@@ -476,15 +542,50 @@ pub mod win32 {
             let w_github = to_wide(&s.tray_github);
             let w_exit = to_wide(&s.tray_exit);
 
-            let _ = AppendMenuW(hmenu, MF_STRING, ID_TOGGLE_VISIBILITY, windows::core::PCWSTR(w_toggle.as_ptr()));
-            let _ = AppendMenuW(hmenu, MF_STRING, ID_SETTINGS, windows::core::PCWSTR(w_settings.as_ptr()));
-            let _ = AppendMenuW(hmenu, MF_STRING, ID_TOGGLE_SIDE, windows::core::PCWSTR(w_side.as_ptr()));
-            let _ = AppendMenuW(hmenu, MF_STRING, ID_CYCLE_SCREEN, windows::core::PCWSTR(w_screen.as_ptr()));
-            let _ = AppendMenuW(hmenu, MF_STRING, ID_RELOAD_SENSORS, windows::core::PCWSTR(w_reload.as_ptr()));
+            let _ = AppendMenuW(
+                hmenu,
+                MF_STRING,
+                ID_TOGGLE_VISIBILITY,
+                windows::core::PCWSTR(w_toggle.as_ptr()),
+            );
+            let _ = AppendMenuW(
+                hmenu,
+                MF_STRING,
+                ID_SETTINGS,
+                windows::core::PCWSTR(w_settings.as_ptr()),
+            );
+            let _ = AppendMenuW(
+                hmenu,
+                MF_STRING,
+                ID_TOGGLE_SIDE,
+                windows::core::PCWSTR(w_side.as_ptr()),
+            );
+            let _ = AppendMenuW(
+                hmenu,
+                MF_STRING,
+                ID_CYCLE_SCREEN,
+                windows::core::PCWSTR(w_screen.as_ptr()),
+            );
+            let _ = AppendMenuW(
+                hmenu,
+                MF_STRING,
+                ID_RELOAD_SENSORS,
+                windows::core::PCWSTR(w_reload.as_ptr()),
+            );
             let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, None);
-            let _ = AppendMenuW(hmenu, MF_STRING, ID_GITHUB, windows::core::PCWSTR(w_github.as_ptr()));
+            let _ = AppendMenuW(
+                hmenu,
+                MF_STRING,
+                ID_GITHUB,
+                windows::core::PCWSTR(w_github.as_ptr()),
+            );
             let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, None);
-            let _ = AppendMenuW(hmenu, MF_STRING, ID_EXIT, windows::core::PCWSTR(w_exit.as_ptr()));
+            let _ = AppendMenuW(
+                hmenu,
+                MF_STRING,
+                ID_EXIT,
+                windows::core::PCWSTR(w_exit.as_ptr()),
+            );
 
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
@@ -543,8 +644,8 @@ pub mod win32 {
     use ksni::blocking::TrayMethods;
     use ksni::menu::StandardItem;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::RwLock;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     pub static SHOULD_TOGGLE_VISIBILITY: AtomicBool = AtomicBool::new(false);
     pub static SHOULD_OPEN_SETTINGS: AtomicBool = AtomicBool::new(false);
@@ -581,9 +682,7 @@ pub mod win32 {
         const ICON_BYTES: &[u8] = include_bytes!("../assets/icon.png");
         let base_dir = std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share"))
-            })
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
             .unwrap_or_else(|| std::env::temp_dir().join("zenithbar-share"));
         let icon_dir = base_dir.join("icons/hicolor/512x512/apps");
         let icon_file = icon_dir.join("zenithbar.png");
@@ -759,8 +858,8 @@ pub mod win32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        is_backdrop_reapply_message, resolve_frameless_message_action,
-        should_demote_for_fullscreen, FramelessMessageAction,
+        FramelessMessageAction, is_backdrop_reapply_message, resolve_frameless_message_action,
+        should_demote_for_fullscreen,
     };
 
     #[test]

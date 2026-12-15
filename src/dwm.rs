@@ -118,17 +118,17 @@ pub fn acrylic_gradient_color(dark_mode: bool) -> u32 {
 #[cfg(target_os = "windows")]
 pub mod win32 {
     use super::{
-        acrylic_gradient_color, resolve_backdrop_steps, BackdropApplyReport, BackdropApplyStep,
+        BackdropApplyReport, BackdropApplyStep, acrylic_gradient_color, resolve_backdrop_steps,
     };
     use std::ffi::c_void;
-    use windows::core::{s, w};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
-        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMWA_SYSTEMBACKDROP_TYPE,
-        DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
     };
     use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows::Win32::UI::Controls::MARGINS;
+    use windows::core::{s, w};
 
     const WCA_ACCENT_POLICY: u32 = 19;
     const ACCENT_DISABLED: u32 = 0;

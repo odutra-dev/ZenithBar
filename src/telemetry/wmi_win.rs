@@ -109,23 +109,24 @@ pub(crate) fn acpi_tenths_kelvin_to_celsius(raw_tenths_k: f32) -> Option<f32> {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use windows::core::{w, BSTR, PCWSTR};
     use windows::Win32::Foundation::{RPC_E_CHANGED_MODE, S_FALSE, S_OK};
     use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize, CLSCTX_INPROC_SERVER,
-        COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+        CoSetProxyBlanket, CoUninitialize, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
+        RPC_C_IMP_LEVEL_IMPERSONATE,
     };
     use windows::Win32::System::Performance::{
-        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhOpenQueryW, PDH_HCOUNTER,
-        PDH_HQUERY,
+        PDH_HCOUNTER, PDH_HQUERY, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
+        PdhOpenQueryW,
     };
     use windows::Win32::System::Variant::{
-        VariantClear, VARIANT, VT_BSTR, VT_I2, VT_I4, VT_I8, VT_R4, VT_R8, VT_UI2, VT_UI4, VT_UI8,
+        VARIANT, VT_BSTR, VT_I2, VT_I4, VT_I8, VT_R4, VT_R8, VT_UI2, VT_UI4, VT_UI8, VariantClear,
     };
     use windows::Win32::System::Wmi::{
-        IWbemClassObject, IWbemLocator, IWbemServices, WbemLocator, WBEM_FLAG_FORWARD_ONLY,
-        WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE,
+        IWbemClassObject, IWbemLocator, IWbemServices, WBEM_FLAG_FORWARD_ONLY,
+        WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE, WbemLocator,
     };
+    use windows::core::{BSTR, PCWSTR, w};
 
     struct VariantGuard(VARIANT);
 
@@ -204,7 +205,9 @@ mod win_impl {
                     .connect_namespace("root\\LibreHardwareMonitor")
                     .or_else(|| self.connect_namespace("root\\OpenHardwareMonitor"));
                 if self.lhm_services.is_some() {
-                    crate::log_msg("[WMI Win] Namespace LibreHardwareMonitor/OpenHardwareMonitor detectado.");
+                    crate::log_msg(
+                        "[WMI Win] Namespace LibreHardwareMonitor/OpenHardwareMonitor detectado.",
+                    );
                 }
             }
 
@@ -231,7 +234,9 @@ mod win_impl {
                                 self.cim_cooldown = 15;
                                 if !self.cim_logged_empty {
                                     self.cim_logged_empty = true;
-                                    crate::log_msg("[WMI Win] Win32_PerfFormattedData_Counters_ThermalZoneInformation sem sensores térmicos válidos no momento (re-tentativa periódica ativa).");
+                                    crate::log_msg(
+                                        "[WMI Win] Win32_PerfFormattedData_Counters_ThermalZoneInformation sem sensores térmicos válidos no momento (re-tentativa periódica ativa).",
+                                    );
                                 }
                             }
                             Err(err_hr) => {
@@ -405,7 +410,9 @@ mod win_impl {
                 "SELECT HighPrecisionTemperature, Temperature FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation",
             );
             let flags = WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY;
-            let enumerator = svc.ExecQuery(&wql, &query, flags, None).map_err(|e| e.code().0)?;
+            let enumerator = svc
+                .ExecQuery(&wql, &query, flags, None)
+                .map_err(|e| e.code().0)?;
 
             let mut max_temp: Option<f32> = None;
             loop {
@@ -438,7 +445,9 @@ mod win_impl {
             let wql = BSTR::from("WQL");
             let query = BSTR::from("SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
             let flags = WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY;
-            let enumerator = svc.ExecQuery(&wql, &query, flags, None).map_err(|e| e.code().0)?;
+            let enumerator = svc
+                .ExecQuery(&wql, &query, flags, None)
+                .map_err(|e| e.code().0)?;
 
             let mut max_temp: Option<f32> = None;
             loop {
@@ -504,8 +513,16 @@ mod win_impl {
                 let _ = PdhCollectQueryData(hquery);
                 Some(Self {
                     hquery,
-                    hcounter_hp: if hp_ok { hcounter_hp } else { PDH_HCOUNTER::default() },
-                    hcounter_raw: if raw_ok { hcounter_raw } else { PDH_HCOUNTER::default() },
+                    hcounter_hp: if hp_ok {
+                        hcounter_hp
+                    } else {
+                        PDH_HCOUNTER::default()
+                    },
+                    hcounter_raw: if raw_ok {
+                        hcounter_raw
+                    } else {
+                        PDH_HCOUNTER::default()
+                    },
                 })
             }
         }
@@ -516,12 +533,14 @@ mod win_impl {
                     return None;
                 }
                 let hp_items = if !self.hcounter_hp.is_invalid() {
-                    super::super::gpu_win::read_pdh_double_array(self.hcounter_hp).unwrap_or_default()
+                    super::super::gpu_win::read_pdh_double_array(self.hcounter_hp)
+                        .unwrap_or_default()
                 } else {
                     Vec::new()
                 };
                 let raw_items = if !self.hcounter_raw.is_invalid() {
-                    super::super::gpu_win::read_pdh_double_array(self.hcounter_raw).unwrap_or_default()
+                    super::super::gpu_win::read_pdh_double_array(self.hcounter_raw)
+                        .unwrap_or_default()
                 } else {
                     Vec::new()
                 };
@@ -567,14 +586,63 @@ mod tests {
         let mut out = WmiSensorSample::default();
         let mut prio = u8::MAX;
 
-        apply_lhm_sensor_reading("/amdcpu/0/temperature/3", "Core Max", "Temperature", 70.0, &mut prio, &mut out);
-        apply_lhm_sensor_reading("/amdcpu/0/temperature/1", "Core (Tctl/Tdie)", "Temperature", 62.5, &mut prio, &mut out);
-        apply_lhm_sensor_reading("/amdcpu/0/temperature/2", "CCD1 (Tdie)", "Temperature", 68.0, &mut prio, &mut out);
+        apply_lhm_sensor_reading(
+            "/amdcpu/0/temperature/3",
+            "Core Max",
+            "Temperature",
+            70.0,
+            &mut prio,
+            &mut out,
+        );
+        apply_lhm_sensor_reading(
+            "/amdcpu/0/temperature/1",
+            "Core (Tctl/Tdie)",
+            "Temperature",
+            62.5,
+            &mut prio,
+            &mut out,
+        );
+        apply_lhm_sensor_reading(
+            "/amdcpu/0/temperature/2",
+            "CCD1 (Tdie)",
+            "Temperature",
+            68.0,
+            &mut prio,
+            &mut out,
+        );
 
-        apply_lhm_sensor_reading("/gpu-amd/0/temperature/0", "GPU Core", "Temperature", 55.0, &mut prio, &mut out);
-        apply_lhm_sensor_reading("/gpu-amd/0/clock/0", "GPU Core", "Clock", 2400.0, &mut prio, &mut out);
-        apply_lhm_sensor_reading("/gpu-amd/0/load/0", "GPU Core", "Load", 35.0, &mut prio, &mut out);
-        apply_lhm_sensor_reading("/gpu-amd/0/control/0", "GPU Fan", "Control", 40.0, &mut prio, &mut out);
+        apply_lhm_sensor_reading(
+            "/gpu-amd/0/temperature/0",
+            "GPU Core",
+            "Temperature",
+            55.0,
+            &mut prio,
+            &mut out,
+        );
+        apply_lhm_sensor_reading(
+            "/gpu-amd/0/clock/0",
+            "GPU Core",
+            "Clock",
+            2400.0,
+            &mut prio,
+            &mut out,
+        );
+        apply_lhm_sensor_reading(
+            "/gpu-amd/0/load/0",
+            "GPU Core",
+            "Load",
+            35.0,
+            &mut prio,
+            &mut out,
+        );
+        apply_lhm_sensor_reading(
+            "/gpu-amd/0/control/0",
+            "GPU Fan",
+            "Control",
+            40.0,
+            &mut prio,
+            &mut out,
+        );
 
         assert_eq!(out.cpu_temp_c, Some(62.5));
         assert_eq!(out.gpu_temp_c, Some(55.0));
@@ -607,13 +675,34 @@ mod tests {
         let mut out = WmiSensorSample::default();
         let mut prio = u8::MAX;
 
-        apply_lhm_sensor_reading("/intelcpu/0/temperature/4", "CPU Core #1 Distance to TjMax", "Temperature", 32.0, &mut prio, &mut out);
+        apply_lhm_sensor_reading(
+            "/intelcpu/0/temperature/4",
+            "CPU Core #1 Distance to TjMax",
+            "Temperature",
+            32.0,
+            &mut prio,
+            &mut out,
+        );
         assert_eq!(out.cpu_temp_c, None);
 
-        apply_lhm_sensor_reading("/intelcpu/0/temperature/0", "Core #0", "Temperature", 58.0, &mut prio, &mut out);
+        apply_lhm_sensor_reading(
+            "/intelcpu/0/temperature/0",
+            "Core #0",
+            "Temperature",
+            58.0,
+            &mut prio,
+            &mut out,
+        );
         assert_eq!(out.cpu_temp_c, Some(58.0));
 
-        apply_lhm_sensor_reading("/lpc/nct6798d/temperature/0", "CPU Die (average)", "Temperature", 64.0, &mut prio, &mut out);
+        apply_lhm_sensor_reading(
+            "/lpc/nct6798d/temperature/0",
+            "CPU Die (average)",
+            "Temperature",
+            64.0,
+            &mut prio,
+            &mut out,
+        );
         assert_eq!(out.cpu_temp_c, Some(64.0));
     }
 }

@@ -227,23 +227,58 @@ fn default_gpu_alert_temp_label() -> String {
 fn default_gpu_alert_temp_desc() -> String {
     "Highlights GPU card in red at or above this temperature".to_string()
 }
-fn default_renderer_label() -> String { "Graphics Renderer".to_string() }
-fn default_renderer_desc() -> String { "GPU for smoothness or Software (CPU) for zero GPU use in games (auto-restarts)".to_string() }
-fn default_renderer_auto() -> String { "Auto".to_string() }
-fn default_renderer_gpu() -> String { "GPU".to_string() }
-fn default_renderer_software() -> String { "CPU".to_string() }
-fn default_theme_label() -> String { "Appearance Theme".to_string() }
-fn default_theme_desc() -> String { "Choose dark, light, or follow your system theme".to_string() }
-fn default_theme_auto() -> String { "Auto".to_string() }
-fn default_theme_dark() -> String { "Dark".to_string() }
-fn default_theme_light() -> String { "Light".to_string() }
-fn default_backdrop_label() -> String { "Window Backdrop (Windows 11)".to_string() }
-fn default_backdrop_desc() -> String { "Acrylic keeps fixed frosted blur even unfocused; Mica follows active focus; Solid is opaque".to_string() }
-fn default_backdrop_mica() -> String { "Mica".to_string() }
-fn default_backdrop_acrylic() -> String { "Acrylic".to_string() }
-fn default_backdrop_solid() -> String { "Solid".to_string() }
-fn default_system_accent_label() -> String { "Use System Accent Color".to_string() }
-fn default_system_accent_desc() -> String { "Matches your OS accent color for highlights and controls".to_string() }
+fn default_renderer_label() -> String {
+    "Graphics Renderer".to_string()
+}
+fn default_renderer_desc() -> String {
+    "GPU for smoothness or Software (CPU) for zero GPU use in games (auto-restarts)".to_string()
+}
+fn default_renderer_auto() -> String {
+    "Auto".to_string()
+}
+fn default_renderer_gpu() -> String {
+    "GPU".to_string()
+}
+fn default_renderer_software() -> String {
+    "CPU".to_string()
+}
+fn default_theme_label() -> String {
+    "Appearance Theme".to_string()
+}
+fn default_theme_desc() -> String {
+    "Choose dark, light, or follow your system theme".to_string()
+}
+fn default_theme_auto() -> String {
+    "Auto".to_string()
+}
+fn default_theme_dark() -> String {
+    "Dark".to_string()
+}
+fn default_theme_light() -> String {
+    "Light".to_string()
+}
+fn default_backdrop_label() -> String {
+    "Window Backdrop (Windows 11)".to_string()
+}
+fn default_backdrop_desc() -> String {
+    "Acrylic keeps fixed frosted blur even unfocused; Mica follows active focus; Solid is opaque"
+        .to_string()
+}
+fn default_backdrop_mica() -> String {
+    "Mica".to_string()
+}
+fn default_backdrop_acrylic() -> String {
+    "Acrylic".to_string()
+}
+fn default_backdrop_solid() -> String {
+    "Solid".to_string()
+}
+fn default_system_accent_label() -> String {
+    "Use System Accent Color".to_string()
+}
+fn default_system_accent_desc() -> String {
+    "Matches your OS accent color for highlights and controls".to_string()
+}
 fn default_pawnio_label() -> String {
     "  └ CPU Temperature Driver (PawnIO)".to_string()
 }
@@ -292,15 +327,15 @@ pub(crate) fn load_locale_from_paths(culture: &str, candidates: &[PathBuf]) -> I
         let p: &Path = path.as_path();
         if p.is_file()
             && let Ok(content) = fs::read_to_string(p)
-                && let Ok(parsed) = serde_json::from_str::<I18nStrings>(&content) {
-                    return parsed;
-                }
+            && let Ok(parsed) = serde_json::from_str::<I18nStrings>(&content)
+        {
+            return parsed;
+        }
     }
 
     // Fall back to built-in embedded resources
     if norm.starts_with("pt") {
-        serde_json::from_str::<I18nStrings>(PT_BR_JSON)
-            .unwrap_or_else(|_| I18nStrings::default())
+        serde_json::from_str::<I18nStrings>(PT_BR_JSON).unwrap_or_else(|_| I18nStrings::default())
     } else {
         I18nStrings::default()
     }
@@ -374,7 +409,12 @@ mod tests {
         assert_eq!(loaded.cpu_title, "CUSTOM CPU");
 
         let fallback = load_locale_from_paths("pt-BR", &[corrupt_path]);
-        assert_eq!(fallback.cpu_title, serde_json::from_str::<I18nStrings>(PT_BR_JSON).unwrap().cpu_title);
+        assert_eq!(
+            fallback.cpu_title,
+            serde_json::from_str::<I18nStrings>(PT_BR_JSON)
+                .unwrap()
+                .cpu_title
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -385,23 +425,62 @@ mod tests {
             let s = load_locale_from_paths(loc, &[]);
             assert!(!s.pawnio_label.is_empty(), "{loc} missing pawnio_label");
             assert!(!s.pawnio_desc.is_empty(), "{loc} missing pawnio_desc");
-            assert!(!s.btn_setup_pawnio.is_empty(), "{loc} missing btn_setup_pawnio");
-            assert!(!s.pawnio_prompt_title.is_empty(), "{loc} missing pawnio_prompt_title");
-            assert!(!s.pawnio_prompt_msg.is_empty(), "{loc} missing pawnio_prompt_msg");
-            assert!(!s.pawnio_setup_ok.is_empty(), "{loc} missing pawnio_setup_ok");
-            assert!(!s.pawnio_setup_err.is_empty(), "{loc} missing pawnio_setup_err");
-            assert!(!s.monitor_primary_tag.is_empty(), "{loc} missing monitor_primary_tag");
-            assert!(!s.btn_refresh_monitors.is_empty(), "{loc} missing btn_refresh_monitors");
-            assert!(!s.cpu_alert_temp_label.is_empty(), "{loc} missing cpu_alert_temp_label");
-            assert!(!s.cpu_alert_temp_desc.is_empty(), "{loc} missing cpu_alert_temp_desc");
-            assert!(!s.gpu_alert_temp_label.is_empty(), "{loc} missing gpu_alert_temp_label");
-            assert!(!s.gpu_alert_temp_desc.is_empty(), "{loc} missing gpu_alert_temp_desc");
-            assert!(!s.alert_blink_desc.contains("80°C"), "{loc} alert_blink_desc must not hardcode 80°C");
+            assert!(
+                !s.btn_setup_pawnio.is_empty(),
+                "{loc} missing btn_setup_pawnio"
+            );
+            assert!(
+                !s.pawnio_prompt_title.is_empty(),
+                "{loc} missing pawnio_prompt_title"
+            );
+            assert!(
+                !s.pawnio_prompt_msg.is_empty(),
+                "{loc} missing pawnio_prompt_msg"
+            );
+            assert!(
+                !s.pawnio_setup_ok.is_empty(),
+                "{loc} missing pawnio_setup_ok"
+            );
+            assert!(
+                !s.pawnio_setup_err.is_empty(),
+                "{loc} missing pawnio_setup_err"
+            );
+            assert!(
+                !s.monitor_primary_tag.is_empty(),
+                "{loc} missing monitor_primary_tag"
+            );
+            assert!(
+                !s.btn_refresh_monitors.is_empty(),
+                "{loc} missing btn_refresh_monitors"
+            );
+            assert!(
+                !s.cpu_alert_temp_label.is_empty(),
+                "{loc} missing cpu_alert_temp_label"
+            );
+            assert!(
+                !s.cpu_alert_temp_desc.is_empty(),
+                "{loc} missing cpu_alert_temp_desc"
+            );
+            assert!(
+                !s.gpu_alert_temp_label.is_empty(),
+                "{loc} missing gpu_alert_temp_label"
+            );
+            assert!(
+                !s.gpu_alert_temp_desc.is_empty(),
+                "{loc} missing gpu_alert_temp_desc"
+            );
+            assert!(
+                !s.alert_blink_desc.contains("80°C"),
+                "{loc} alert_blink_desc must not hardcode 80°C"
+            );
             assert!(!s.renderer_label.is_empty(), "{loc} missing renderer_label");
             assert!(!s.renderer_desc.is_empty(), "{loc} missing renderer_desc");
             assert!(!s.renderer_auto.is_empty(), "{loc} missing renderer_auto");
             assert!(!s.renderer_gpu.is_empty(), "{loc} missing renderer_gpu");
-            assert!(!s.renderer_software.is_empty(), "{loc} missing renderer_software");
+            assert!(
+                !s.renderer_software.is_empty(),
+                "{loc} missing renderer_software"
+            );
             assert!(!s.theme_label.is_empty(), "{loc} missing theme_label");
             assert!(!s.theme_desc.is_empty(), "{loc} missing theme_desc");
             assert!(!s.theme_auto.is_empty(), "{loc} missing theme_auto");
@@ -410,10 +489,19 @@ mod tests {
             assert!(!s.backdrop_label.is_empty(), "{loc} missing backdrop_label");
             assert!(!s.backdrop_desc.is_empty(), "{loc} missing backdrop_desc");
             assert!(!s.backdrop_mica.is_empty(), "{loc} missing backdrop_mica");
-            assert!(!s.backdrop_acrylic.is_empty(), "{loc} missing backdrop_acrylic");
+            assert!(
+                !s.backdrop_acrylic.is_empty(),
+                "{loc} missing backdrop_acrylic"
+            );
             assert!(!s.backdrop_solid.is_empty(), "{loc} missing backdrop_solid");
-            assert!(!s.system_accent_label.is_empty(), "{loc} missing system_accent_label");
-            assert!(!s.system_accent_desc.is_empty(), "{loc} missing system_accent_desc");
+            assert!(
+                !s.system_accent_label.is_empty(),
+                "{loc} missing system_accent_label"
+            );
+            assert!(
+                !s.system_accent_desc.is_empty(),
+                "{loc} missing system_accent_desc"
+            );
         }
     }
 }

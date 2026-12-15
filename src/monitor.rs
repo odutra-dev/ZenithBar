@@ -126,8 +126,12 @@ pub fn parse_edid_model_name(edid: &[u8]) -> Option<String> {
 
 pub fn finalize_monitors(monitors: &mut [MonitorDevice]) {
     monitors.sort_by(|a, b| {
-        (!a.is_primary, a.left, a.top, &a.device_name)
-            .cmp(&(!b.is_primary, b.left, b.top, &b.device_name))
+        (!a.is_primary, a.left, a.top, &a.device_name).cmp(&(
+            !b.is_primary,
+            b.left,
+            b.top,
+            &b.device_name,
+        ))
     });
     for (i, m) in monitors.iter_mut().enumerate() {
         m.index = i;
@@ -153,10 +157,7 @@ pub fn build_monitor_labels(monitors: &[MonitorDevice], primary_tag: &str) -> Ve
             *occ += 1;
 
             let dup = if total > 1 {
-                let clean_dev = m
-                    .device_name
-                    .trim_start_matches(r"\\.\")
-                    .trim();
+                let clean_dev = m.device_name.trim_start_matches(r"\\.\").trim();
                 if !clean_dev.is_empty() && !clean_dev.eq_ignore_ascii_case(&m.model_name) {
                     format!(" ({})", clean_dev)
                 } else {
@@ -221,25 +222,23 @@ fn utf16_z_to_string(slice: &[u16]) -> String {
 
 #[cfg(target_os = "windows")]
 pub mod win32 {
-    use super::{
-        build_monitor_labels, finalize_monitors, utf16_z_to_string, MonitorDevice,
-    };
+    use super::{MonitorDevice, build_monitor_labels, finalize_monitors, utf16_z_to_string};
     use std::collections::HashMap;
     use std::mem::size_of;
-    use windows::core::{BOOL, PCWSTR};
     use windows::Win32::Devices::Display::{
-        DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QueryDisplayConfig,
         DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
         DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
         DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME,
-        QDC_ONLY_ACTIVE_PATHS,
+        DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
+        QueryDisplayConfig,
     };
     use windows::Win32::Foundation::{ERROR_SUCCESS, LPARAM, POINT, RECT};
     use windows::Win32::Graphics::Gdi::{
-        EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint,
-        DISPLAY_DEVICEW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
+        DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR,
+        MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromPoint,
     };
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows::core::{BOOL, PCWSTR};
 
     const MONITORINFOF_PRIMARY: u32 = 1;
 
@@ -282,9 +281,7 @@ pub mod win32 {
                 },
                 viewGdiDeviceName: [0; 32],
             };
-            let src_res = unsafe {
-                DisplayConfigGetDeviceInfo(&mut src_name.header as *mut _)
-            };
+            let src_res = unsafe { DisplayConfigGetDeviceInfo(&mut src_name.header as *mut _) };
             if src_res != ERROR_SUCCESS.0 as i32 {
                 continue;
             }
@@ -302,9 +299,7 @@ pub mod win32 {
                 },
                 ..Default::default()
             };
-            let tgt_res = unsafe {
-                DisplayConfigGetDeviceInfo(&mut tgt_name.header as *mut _)
-            };
+            let tgt_res = unsafe { DisplayConfigGetDeviceInfo(&mut tgt_name.header as *mut _) };
             if tgt_res != ERROR_SUCCESS.0 as i32 {
                 continue;
             }
@@ -326,9 +321,7 @@ pub mod win32 {
             cb: size_of::<DISPLAY_DEVICEW>() as u32,
             ..Default::default()
         };
-        let ok = unsafe {
-            EnumDisplayDevicesW(PCWSTR(wide_dev.as_ptr()), 0, &mut dd, 0).as_bool()
-        };
+        let ok = unsafe { EnumDisplayDevicesW(PCWSTR(wide_dev.as_ptr()), 0, &mut dd, 0).as_bool() };
         if ok {
             let s = utf16_z_to_string(&dd.DeviceString);
             if !s.is_empty() {
@@ -391,10 +384,8 @@ pub mod win32 {
 
                     let model_name = if !dc_friendly.is_empty() {
                         dc_friendly
-                    } else if let Some(gdi_name) =
-                        query_gdi_monitor_name(&device_name).filter(|s| {
-                            !s.eq_ignore_ascii_case("Generic PnP Monitor")
-                        })
+                    } else if let Some(gdi_name) = query_gdi_monitor_name(&device_name)
+                        .filter(|s| !s.eq_ignore_ascii_case("Generic PnP Monitor"))
                     {
                         gdi_name
                     } else if let Some(gdi_any) = query_gdi_monitor_name(&device_name) {
@@ -514,9 +505,7 @@ pub mod win32 {
 
 #[cfg(not(target_os = "windows"))]
 pub mod win32 {
-    use super::{
-        build_monitor_labels, finalize_monitors, parse_edid_model_name, MonitorDevice,
-    };
+    use super::{MonitorDevice, build_monitor_labels, finalize_monitors, parse_edid_model_name};
     use slint::winit_030::WinitWindowAccessor;
 
     struct X11DesktopGeometry {
@@ -660,14 +649,9 @@ pub mod win32 {
             };
         }
 
-        let Ok(prop_cookie) = conn.get_property(
-            false,
-            root,
-            atom_reply.atom,
-            AtomEnum::CARDINAL,
-            0,
-            4,
-        ) else {
+        let Ok(prop_cookie) =
+            conn.get_property(false, root, atom_reply.atom, AtomEnum::CARDINAL, 0, 4)
+        else {
             return X11DesktopGeometry {
                 workarea: None,
                 screen_size: screen_dims,
@@ -1001,11 +985,17 @@ mod tests {
     fn parse_edid_model_name_extracts_brand_and_avoids_duplicate_prefix() {
         // GSM ('G'=7, 'S'=19, 'M'=13 -> 0x1E, 0x6D) -> "LG"
         let lg_edid = build_sample_edid([0x1E, 0x6D], 0xFC, b"LG ULTRAGEAR");
-        assert_eq!(parse_edid_model_name(&lg_edid).as_deref(), Some("LG ULTRAGEAR"));
+        assert_eq!(
+            parse_edid_model_name(&lg_edid).as_deref(),
+            Some("LG ULTRAGEAR")
+        );
 
         // DEL ('D'=4, 'E'=5, 'L'=12 -> 0x10, 0xAC) -> "Dell" prefixed onto "U2723QE"
         let dell_edid = build_sample_edid([0x10, 0xAC], 0xFC, b"U2723QE");
-        assert_eq!(parse_edid_model_name(&dell_edid).as_deref(), Some("Dell U2723QE"));
+        assert_eq!(
+            parse_edid_model_name(&dell_edid).as_deref(),
+            Some("Dell U2723QE")
+        );
 
         // Rejects truncated or invalid header
         assert_eq!(parse_edid_model_name(&[0u8; 64]), None);
@@ -1033,10 +1023,38 @@ mod tests {
     #[test]
     fn build_monitor_labels_supports_more_than_three_and_disambiguates_duplicates() {
         let mons = vec![
-            make_mon("id1", "LG ULTRAGEAR", "DISPLAY1", true, (0, 0), (2560, 1440)),
-            make_mon("id2", "Dell U2419H", "DISPLAY2", false, (2560, 0), (1920, 1080)),
-            make_mon("id3", "Dell U2419H", "DISPLAY3", false, (4480, 0), (1920, 1080)),
-            make_mon("id4", "ASUS VG248", "DISPLAY4", false, (6400, 0), (1920, 1080)),
+            make_mon(
+                "id1",
+                "LG ULTRAGEAR",
+                "DISPLAY1",
+                true,
+                (0, 0),
+                (2560, 1440),
+            ),
+            make_mon(
+                "id2",
+                "Dell U2419H",
+                "DISPLAY2",
+                false,
+                (2560, 0),
+                (1920, 1080),
+            ),
+            make_mon(
+                "id3",
+                "Dell U2419H",
+                "DISPLAY3",
+                false,
+                (4480, 0),
+                (1920, 1080),
+            ),
+            make_mon(
+                "id4",
+                "ASUS VG248",
+                "DISPLAY4",
+                false,
+                (6400, 0),
+                (1920, 1080),
+            ),
         ];
         let labels = build_monitor_labels(&mons, "Principal");
         assert_eq!(labels.len(), 4);
