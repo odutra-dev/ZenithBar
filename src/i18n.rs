@@ -159,6 +159,7 @@ pub struct I18nStrings {
     pub hotkey_edge_desc: String,
     pub hotkey_screen_label: String,
     pub hotkey_screen_desc: String,
+    #[serde(default)]
     pub appbar_pause_warning: String,
     pub hotkey_reserve_label: String,
     pub hotkey_reserve_desc: String,
@@ -324,22 +325,28 @@ pub fn load_locale(culture: &str) -> I18nStrings {
 pub(crate) fn load_locale_from_paths(culture: &str, candidates: &[PathBuf]) -> I18nStrings {
     let norm = culture.to_lowercase().replace('_', "-");
 
+    let bundled = || {
+        if norm.starts_with("pt") {
+            serde_json::from_str::<I18nStrings>(PT_BR_JSON).unwrap_or_default()
+        } else {
+            I18nStrings::default()
+        }
+    };
+
     for path in candidates {
         let p: &Path = path.as_path();
         if p.is_file()
             && let Ok(content) = fs::read_to_string(p)
-            && let Ok(parsed) = serde_json::from_str::<I18nStrings>(&content)
+            && let Ok(mut parsed) = serde_json::from_str::<I18nStrings>(&content)
         {
+            if parsed.appbar_pause_warning.trim().is_empty() {
+                parsed.appbar_pause_warning = bundled().appbar_pause_warning;
+            }
             return parsed;
         }
     }
 
-    // Fall back to built-in embedded resources
-    if norm.starts_with("pt") {
-        serde_json::from_str::<I18nStrings>(PT_BR_JSON).unwrap_or_else(|_| I18nStrings::default())
-    } else {
-        I18nStrings::default()
-    }
+    bundled()
 }
 
 #[cfg(test)]
@@ -418,6 +425,48 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bundled_locales_have_matching_nonempty_strings() {
+        let en: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(EN_US_JSON).unwrap();
+        let pt: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(PT_BR_JSON).unwrap();
+        assert_eq!(en.len(), pt.len());
+        for key in en.keys() {
+            for dict in [&en, &pt] {
+                assert!(
+                    dict.get(key)
+                        .and_then(|v| v.as_str())
+                        .is_some_and(|s| !s.trim().is_empty()),
+                    "invalid translation: {key}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn older_translations_keep_overrides_and_use_localized_appbar_warning() {
+        let dir = unique_temp_dir("appbar");
+        for (culture, source, prompt) in [
+            ("pt-BR", PT_BR_JSON, "Pausar a reserva"),
+            ("en-US", EN_US_JSON, "Pause desktop"),
+        ] {
+            let path = dir.join(format!("{culture}.json"));
+            let mut external: serde_json::Value = serde_json::from_str(source).unwrap();
+            external["cpu_title"] = "Custom CPU".into();
+            external
+                .as_object_mut()
+                .unwrap()
+                .remove("appbar_pause_warning");
+            fs::write(&path, external.to_string()).unwrap();
+            let loaded = load_locale_from_paths(culture, &[path]);
+            assert_eq!(loaded.cpu_title, "Custom CPU");
+            assert!(loaded.appbar_pause_warning.starts_with(prompt));
+            assert!(loaded.appbar_pause_warning.contains("Ctrl+Shift+R"));
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
