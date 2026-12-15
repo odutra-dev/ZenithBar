@@ -9,7 +9,7 @@ ZenithBar is inspired by [Sidebar Diagnostics](https://github.com/ArcadeRenegade
 ### Features
 
 - **Hardware Telemetry:** Real-time monitoring for CPU, RAM, GPU, storage drives, and network throughput.
-- **Desktop AppBar Docking:** Docks seamlessly to the left or right edge of your screen, reserving the desktop work area so maximized windows do not overlap.
+- **Desktop AppBar Docking:** On Windows, space is reserved by default while the sidebar is visible. Docks seamlessly to the left or right edge of your screen, reserving the desktop work area so maximized windows do not overlap.
 - **Fluent Acrylic Aesthetic:** Modern translucent glass styling with subtle animations and dark mode theme.
 - **Multi-Monitor & DPI Aware:** Dynamically select monitors with crisp scaling on any display resolution.
 - **Customizable UI:** Toggle individual hardware cards, adjust sidebar width (240px, 300px, 360px), background opacity, and text alignment.
@@ -37,7 +37,7 @@ Settings are stored in JSON format:
 - `Ctrl + Shift + S`: Toggle sidebar visibility
 - `Ctrl + Shift + E`: Cycle dock edge (Left / Right)
 - `Ctrl + Shift + M`: Cycle target monitor
-- `Ctrl + Shift + R`: Toggle workspace reservation (AppBar)
+- `Ctrl + Shift + R` (Windows) pauses space reservation after confirmation. Press again or restart ZenithBar to restore it.
 
 ---
 

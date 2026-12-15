@@ -493,7 +493,9 @@ impl AppConfig {
             cfg.theme_mode = normalize_theme_mode(&cfg.theme_mode);
             cfg.backdrop_mode = normalize_backdrop_mode(&cfg.backdrop_mode);
             cfg.bg_opacity = normalize_bg_opacity(cfg.bg_opacity);
-            return (cfg, false);
+            let restore_appbar = cfg!(windows) && !cfg.use_app_bar;
+            cfg.use_app_bar |= restore_appbar;
+            return (cfg, restore_appbar);
         }
 
         // Caso exista um config.toml legado da versão anterior, migra automaticamente
@@ -521,7 +523,7 @@ impl AppConfig {
                     cfg.set_dock_right(d);
                 }
                 if let Some(u) = legacy.use_appbar {
-                    cfg.use_app_bar = u;
+                    cfg.use_app_bar = cfg!(windows) || u;
                 }
                 if let Some(w) = legacy.bar_width {
                     cfg.sidebar_width = w.clamp(180, 360);
@@ -781,6 +783,23 @@ mod tests {
     }
 
     #[test]
+    fn appbar_migration_preserves_monitor_width_and_visibility() {
+        let dir = unique_temp_dir("appbar");
+        let path = dir.join("Settings.json");
+        fs::write(&path, r#"{"UseAppBar":false,"AlwaysTop":true,"SidebarWidth":180,"ScreenIndex":1,"InitiallyHidden":true}"#).unwrap();
+        let (cfg, changed) = AppConfig::load_from_paths(&path, None);
+        assert_eq!(cfg.use_app_bar, cfg!(windows));
+        assert_eq!(changed, cfg!(windows));
+        assert!(cfg.initially_hidden && cfg.always_top);
+        assert_eq!((cfg.screen_index, cfg.sidebar_width), (1, 180));
+        cfg.save_to(&path).unwrap();
+        let (saved, changed) = AppConfig::load_from_paths(&path, None);
+        assert!(!changed);
+        assert_eq!(saved.use_app_bar, cfg!(windows));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn load_from_paths_migrates_legacy_toml_and_clamps_width() {
         let dir = unique_temp_dir("legacy");
         let settings_path = dir.join("Settings.json");
@@ -805,7 +824,7 @@ show_sparklines = false
         assert!(should_save);
         assert_eq!(cfg.polling_interval, 500);
         assert!(!cfg.is_dock_right());
-        assert!(!cfg.use_app_bar);
+        assert_eq!(cfg.use_app_bar, cfg!(windows));
         assert_eq!(cfg.sidebar_width, 180);
         assert_eq!(cfg.screen_index, 2);
         assert!(cfg.show_all_disks);

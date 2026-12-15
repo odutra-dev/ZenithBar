@@ -1,5 +1,7 @@
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TrayEvents {
+    #[cfg(windows)]
+    pub toggle_appbar: bool,
     pub toggle_vis: bool,
     pub open_settings: bool,
     pub toggle_side: bool,
@@ -7,7 +9,6 @@ pub struct TrayEvents {
     pub reload_sensors: bool,
     pub update_pos: bool,
     pub show_window: bool,
-    pub toggle_appbar: bool,
     pub display_changed: bool,
     pub reapply_backdrop: bool,
     pub exit: bool,
@@ -100,8 +101,9 @@ pub mod win32 {
     const WM_DISPLAYCHANGE: u32 = 0x007E;
     const HOTKEY_TOGGLE_ID: i32 = 100;
     const HOTKEY_EDGE_ID: i32 = 101;
-    const HOTKEY_SCREEN_ID: i32 = 102;
     const HOTKEY_APPBAR_ID: i32 = 103;
+    static SHOULD_TOGGLE_APPBAR: AtomicBool = AtomicBool::new(false);
+    const HOTKEY_SCREEN_ID: i32 = 102;
     const ID_TOGGLE_VISIBILITY: usize = 1001;
     const ID_SETTINGS: usize = 1002;
     const ID_TOGGLE_SIDE: usize = 1003;
@@ -123,7 +125,6 @@ pub mod win32 {
     static SHOULD_RELOAD_SENSORS: AtomicBool = AtomicBool::new(false);
     static SHOULD_UPDATE_POS: AtomicBool = AtomicBool::new(false);
     static SHOULD_SHOW_WINDOW: AtomicBool = AtomicBool::new(false);
-    static SHOULD_TOGGLE_APPBAR: AtomicBool = AtomicBool::new(false);
     static SHOULD_REFRESH_DISPLAYS: AtomicBool = AtomicBool::new(false);
     static SHOULD_REAPPLY_BACKDROP: AtomicBool = AtomicBool::new(false);
     static SHOULD_EXIT: AtomicBool = AtomicBool::new(false);
@@ -134,6 +135,99 @@ pub mod win32 {
 
     pub fn set_always_top_state(always_top: bool) {
         IS_ALWAYS_TOP.store(always_top, Ordering::SeqCst);
+    }
+
+    fn same_monitor(hwnd: HWND, fg: HWND) -> bool {
+        !fg.0.is_null()
+            && fg != hwnd
+            && unsafe {
+                super::should_demote_for_fullscreen(
+                    true,
+                    MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST).0 as isize,
+                    MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0 as isize,
+                )
+            }
+    }
+
+    fn set_covered(hwnd: HWND, covered: bool) {
+        if covered == is_fullscreen_covered() {
+            return;
+        }
+        let order = if covered {
+            HWND_BOTTOM
+        } else if IS_ALWAYS_TOP.load(Ordering::SeqCst) {
+            HWND_TOPMOST
+        } else {
+            HWND_NOTOPMOST
+        };
+        unsafe {
+            if SetWindowPos(
+                hwnd,
+                Some(order),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+            .is_ok()
+            {
+                IS_COVERED_BY_FULLSCREEN.store(covered, Ordering::SeqCst);
+                if !covered {
+                    SHOULD_REAPPLY_BACKDROP.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+    }
+
+    // Borderless windows and non-AppBar mode can miss ABN_FULLSCREENAPP.
+    pub fn refresh_fullscreen(raw: isize) {
+        use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITORINFO};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetClientRect, GetDesktopWindow, GetShellWindow, IsIconic, IsWindowVisible,
+        };
+        let hwnd = HWND(raw as *mut _);
+        unsafe {
+            let fg = GetForegroundWindow();
+            if fg.0.is_null() {
+                return;
+            }
+            if !same_monitor(hwnd, fg)
+                || fg == GetDesktopWindow()
+                || fg == GetShellWindow()
+                || IsIconic(fg).as_bool()
+                || !IsWindowVisible(fg).as_bool()
+            {
+                set_covered(hwnd, false);
+                return;
+            }
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            let mut client = Default::default();
+            let mut origin = POINT::default();
+            let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if !GetMonitorInfoW(monitor, &mut info).as_bool()
+                || GetClientRect(fg, &mut client).is_err()
+                || !ClientToScreen(fg, &mut origin).as_bool()
+            {
+                return;
+            }
+            let m = info.rcMonitor;
+            set_covered(
+                hwnd,
+                crate::window_layout::covers_monitor(
+                    [
+                        origin.x,
+                        origin.y,
+                        origin.x + client.right,
+                        origin.y + client.bottom,
+                    ],
+                    [m.left, m.top, m.right, m.bottom],
+                ),
+            );
+        }
     }
 
     pub fn is_fullscreen_covered() -> bool {
@@ -242,8 +336,9 @@ pub mod win32 {
                     // Register Global Hotkeys: Ctrl + Shift + S / E / M / R
                     let _ = RegisterHotKey(self.hwnd, HOTKEY_TOGGLE_ID, 0x0006, 0x53);
                     let _ = RegisterHotKey(self.hwnd, HOTKEY_EDGE_ID, 0x0006, 0x45);
+                    // MOD_NOREPEAT keeps a held key from reopening the confirmation.
+                    let _ = RegisterHotKey(self.hwnd, HOTKEY_APPBAR_ID, 0x4006, 0x52);
                     let _ = RegisterHotKey(self.hwnd, HOTKEY_SCREEN_ID, 0x0006, 0x4D);
-                    let _ = RegisterHotKey(self.hwnd, HOTKEY_APPBAR_ID, 0x0006, 0x52);
                 }
 
                 self.is_added || self.subclassed
@@ -252,6 +347,7 @@ pub mod win32 {
 
         pub fn poll_events(&self) -> TrayEvents {
             TrayEvents {
+                toggle_appbar: SHOULD_TOGGLE_APPBAR.swap(false, Ordering::SeqCst),
                 toggle_vis: SHOULD_TOGGLE_VISIBILITY.swap(false, Ordering::SeqCst),
                 open_settings: SHOULD_OPEN_SETTINGS.swap(false, Ordering::SeqCst),
                 toggle_side: SHOULD_TOGGLE_SIDE.swap(false, Ordering::SeqCst),
@@ -259,7 +355,6 @@ pub mod win32 {
                 reload_sensors: SHOULD_RELOAD_SENSORS.swap(false, Ordering::SeqCst),
                 update_pos: SHOULD_UPDATE_POS.swap(false, Ordering::SeqCst),
                 show_window: SHOULD_SHOW_WINDOW.swap(false, Ordering::SeqCst),
-                toggle_appbar: SHOULD_TOGGLE_APPBAR.swap(false, Ordering::SeqCst),
                 display_changed: SHOULD_REFRESH_DISPLAYS.swap(false, Ordering::SeqCst),
                 reapply_backdrop: SHOULD_REAPPLY_BACKDROP.swap(false, Ordering::SeqCst),
                 exit: SHOULD_EXIT.swap(false, Ordering::SeqCst),
@@ -345,6 +440,19 @@ pub mod win32 {
             false,
         );
         assert!(bar.register());
+        assert!(bar.register(), "re-registering must be idempotent");
+        let mut area = monitor.clone();
+        crate::monitor::win32::refresh_monitor_work_area(&mut area);
+        let reserved = area.work_left;
+        assert!(reserved > monitor.work_left);
+        bar.unregister();
+        bar.hide_window();
+        crate::monitor::win32::refresh_monitor_work_area(&mut area);
+        assert_eq!(area.work_left, monitor.work_left);
+        bar.show_window();
+        assert!(bar.register());
+        crate::monitor::win32::refresh_monitor_work_area(&mut area);
+        assert_eq!(area.work_left, reserved);
         let report = crate::dwm::win32::apply_fluent_effects(raw, "mica", true, false);
         assert_eq!(report.failure_summary(), None);
         let mut tray = TrayIcon::new(raw);
@@ -379,6 +487,27 @@ pub mod win32 {
             current.work_left > monitor.work_left,
             "missing desktop reservation"
         );
+
+        unsafe {
+            SendMessageW(
+                hwnd,
+                WM_HOTKEY,
+                Some(WPARAM(HOTKEY_APPBAR_ID as usize)),
+                None,
+            );
+        }
+        assert!(tray.poll_events().toggle_appbar);
+        assert!(!tray.poll_events().toggle_appbar);
+        bar.toggle_reservation(|| false);
+        crate::monitor::win32::refresh_monitor_work_area(&mut current);
+        assert_eq!(current.work_left, reserved);
+        bar.toggle_reservation(|| true);
+        bar.ensure_registered();
+        crate::monitor::win32::refresh_monitor_work_area(&mut current);
+        assert_eq!(current.work_left, monitor.work_left);
+        bar.toggle_reservation(|| panic!("restoring space must not require confirmation"));
+        crate::monitor::win32::refresh_monitor_work_area(&mut current);
+        assert_eq!(current.work_left, reserved);
 
         let topmost =
             || unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 };
@@ -433,10 +562,10 @@ pub mod win32 {
 
         if msg == WM_HOTKEY {
             match wparam.0 as i32 {
+                HOTKEY_APPBAR_ID => SHOULD_TOGGLE_APPBAR.store(true, Ordering::SeqCst),
                 HOTKEY_TOGGLE_ID => SHOULD_TOGGLE_VISIBILITY.store(true, Ordering::SeqCst),
                 HOTKEY_EDGE_ID => SHOULD_TOGGLE_SIDE.store(true, Ordering::SeqCst),
                 HOTKEY_SCREEN_ID => SHOULD_CYCLE_SCREEN.store(true, Ordering::SeqCst),
-                HOTKEY_APPBAR_ID => SHOULD_TOGGLE_APPBAR.store(true, Ordering::SeqCst),
                 _ => {}
             }
             return LRESULT(0);
@@ -489,57 +618,8 @@ pub mod win32 {
         if msg == WM_APPBAR_CALLBACK {
             match wparam.0 {
                 ABN_FULLSCREENAPP => {
-                    let is_fullscreen = lparam.0 != 0;
-                    if is_fullscreen {
-                        let same_monitor = unsafe {
-                            let fg = GetForegroundWindow();
-                            let fg_mon = if !fg.0.is_null() {
-                                MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST).0 as isize
-                            } else {
-                                0
-                            };
-                            let own_mon =
-                                MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST).0 as isize;
-                            super::should_demote_for_fullscreen(true, fg_mon, own_mon)
-                        };
-                        if same_monitor {
-                            // Janela em tela cheia no mesmo monitor do ZenithBar: envia para trás e pausa coleta
-                            IS_COVERED_BY_FULLSCREEN.store(true, Ordering::SeqCst);
-                            unsafe {
-                                let _ = SetWindowPos(
-                                    hwnd,
-                                    Some(HWND_BOTTOM),
-                                    0,
-                                    0,
-                                    0,
-                                    0,
-                                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                                );
-                            }
-                        } else {
-                            IS_COVERED_BY_FULLSCREEN.store(false, Ordering::SeqCst);
-                        }
-                    } else {
-                        IS_COVERED_BY_FULLSCREEN.store(false, Ordering::SeqCst);
-                        // Saiu de tela cheia: restaura Z-order conforme configuração
-                        let insert_after = if IS_ALWAYS_TOP.load(Ordering::SeqCst) {
-                            HWND_TOPMOST
-                        } else {
-                            HWND_NOTOPMOST
-                        };
-                        unsafe {
-                            let _ = SetWindowPos(
-                                hwnd,
-                                Some(insert_after),
-                                0,
-                                0,
-                                0,
-                                0,
-                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                            );
-                        }
-                        SHOULD_REAPPLY_BACKDROP.store(true, Ordering::SeqCst);
-                    }
+                    let fg = unsafe { GetForegroundWindow() };
+                    set_covered(hwnd, lparam.0 != 0 && same_monitor(hwnd, fg));
                     return LRESULT(0);
                 }
                 ABN_POSCHANGED => {
@@ -711,7 +791,6 @@ pub mod win32 {
     pub static SHOULD_RELOAD_SENSORS: AtomicBool = AtomicBool::new(false);
     pub static SHOULD_UPDATE_POS: AtomicBool = AtomicBool::new(false);
     pub static SHOULD_SHOW_WINDOW: AtomicBool = AtomicBool::new(false);
-    pub static SHOULD_TOGGLE_APPBAR: AtomicBool = AtomicBool::new(false);
     pub static SHOULD_EXIT: AtomicBool = AtomicBool::new(false);
 
     static TRAY_CULTURE: RwLock<String> = RwLock::new(String::new());
@@ -889,7 +968,6 @@ pub mod win32 {
                 reload_sensors: SHOULD_RELOAD_SENSORS.swap(false, Ordering::SeqCst),
                 update_pos: SHOULD_UPDATE_POS.swap(false, Ordering::SeqCst),
                 show_window: SHOULD_SHOW_WINDOW.swap(false, Ordering::SeqCst),
-                toggle_appbar: SHOULD_TOGGLE_APPBAR.swap(false, Ordering::SeqCst),
                 display_changed: false,
                 reapply_backdrop: false,
                 exit: SHOULD_EXIT.swap(false, Ordering::SeqCst),

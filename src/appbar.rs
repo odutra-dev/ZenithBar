@@ -117,6 +117,7 @@ pub mod win32 {
     pub struct AppBarManager {
         hwnd: HWND,
         is_registered: bool,
+        reservation_paused: bool,
         edge: DockEdge,
         width: i32,
         monitor: MonitorDevice,
@@ -136,6 +137,7 @@ pub mod win32 {
             let mgr = Self {
                 hwnd: HWND(hwnd_raw as *mut _),
                 is_registered: false,
+                reservation_paused: false,
                 edge,
                 width,
                 monitor,
@@ -190,11 +192,36 @@ pub mod win32 {
 
         pub fn attach_window(&mut self, _window: slint::Weak<crate::AppWindow>) {}
 
+        // This opt-out lives only for the current session. Never save it to Settings.json.
+        pub fn toggle_reservation(&mut self, confirm_pause: impl FnOnce() -> bool) {
+            if self.reservation_paused {
+                self.reservation_paused = false;
+                self.ensure_registered();
+            } else if confirm_pause() {
+                self.reservation_paused = true;
+                self.set_appbar_mode(false);
+            }
+        }
+
+        pub fn ensure_registered(&mut self) {
+            if !self.reservation_paused && !self.is_registered {
+                self.register();
+            }
+        }
+
         pub fn register(&mut self) -> bool {
             if self.hwnd.0.is_null() {
                 return false;
             }
 
+            if self.reservation_paused {
+                self.update_position();
+                return false;
+            }
+            if self.is_registered {
+                self.update_position();
+                return true;
+            }
             self.apply_window_styles();
 
             let mut abd = APPBARDATA {
@@ -272,6 +299,7 @@ pub mod win32 {
                 self.register();
             } else if !use_appbar && self.is_registered {
                 self.unregister();
+                crate::monitor::win32::refresh_monitor_work_area(&mut self.monitor);
                 self.update_position();
             }
         }
@@ -332,6 +360,19 @@ pub mod win32 {
                 };
 
                 if self.is_registered {
+                    // rcWork may already exclude us. Let Explorer account for other bars.
+                    let m = &self.monitor;
+                    let [left, top, right, bottom] = crate::window_layout::dock_request(
+                        self.edge == DockEdge::Right,
+                        physical_w,
+                        [m.left, m.top, m.left + m.width, m.top + m.height],
+                    );
+                    abd.rc = RECT {
+                        left,
+                        top,
+                        right,
+                        bottom,
+                    };
                     SHAppBarMessage(ABM_QUERYPOS, &mut abd);
                     // The shell may move the requested edge to avoid another
                     // appbar. Use the negotiated rectangle for both reservation
@@ -362,6 +403,9 @@ pub mod win32 {
                     SWP_FRAMECHANGED | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE,
                 );
 
+                if self.is_registered {
+                    SHAppBarMessage(windows::Win32::UI::Shell::ABM_WINDOWPOSCHANGED, &mut abd);
+                }
                 use windows::Win32::Graphics::Gdi::{InvalidateRect, UpdateWindow};
                 let _ = InvalidateRect(Some(self.hwnd), None, false);
                 let _ = UpdateWindow(self.hwnd);

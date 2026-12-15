@@ -10,6 +10,8 @@ mod telemetry;
 mod theme;
 mod tray;
 mod updater;
+#[cfg(any(windows, test))]
+mod window_layout;
 
 #[allow(unused_imports)]
 use appbar::{DockEdge, win32::AppBarManager};
@@ -392,10 +394,10 @@ fn apply_locale_to_settings(sw: &SettingsWindow, s: &i18n::I18nStrings) {
     sw.set_i18n_hotkey_toggle_desc(s.hotkey_toggle_desc.clone().into());
     sw.set_i18n_hotkey_edge_label(s.hotkey_edge_label.clone().into());
     sw.set_i18n_hotkey_edge_desc(s.hotkey_edge_desc.clone().into());
-    sw.set_i18n_hotkey_screen_label(s.hotkey_screen_label.clone().into());
-    sw.set_i18n_hotkey_screen_desc(s.hotkey_screen_desc.clone().into());
     sw.set_i18n_hotkey_reserve_label(s.hotkey_reserve_label.clone().into());
     sw.set_i18n_hotkey_reserve_desc(s.hotkey_reserve_desc.clone().into());
+    sw.set_i18n_hotkey_screen_label(s.hotkey_screen_label.clone().into());
+    sw.set_i18n_hotkey_screen_desc(s.hotkey_screen_desc.clone().into());
 
     sw.set_i18n_btn_cancel(s.btn_cancel.clone().into());
     sw.set_i18n_btn_apply(s.btn_apply.clone().into());
@@ -450,6 +452,7 @@ fn populate_settings_ui(sw: &SettingsWindow, cfg: &AppConfig, monitors: &[monito
     sw.set_monitor_count(monitors.len() as i32);
     sw.set_monitor_names(set_slint_string_list(&labels));
     sw.set_monitor_idx(resolved_idx as i32);
+    sw.set_can_disable_appbar(!cfg!(windows));
     sw.set_use_app_bar(cfg.use_app_bar);
     sw.set_always_top(cfg.always_top);
     sw.set_run_at_startup(cfg.run_at_startup);
@@ -506,11 +509,6 @@ fn populate_settings_ui(sw: &SettingsWindow, cfg: &AppConfig, monitors: &[monito
     } else {
         cfg.hotkey_cycle_screen.clone().into()
     });
-    sw.set_hotkey_reserve_space(if cfg.hotkey_reserve_space.is_empty() {
-        "Ctrl+Shift+R".into()
-    } else {
-        cfg.hotkey_reserve_space.clone().into()
-    });
 }
 
 enum TelemetryControl {
@@ -559,7 +557,8 @@ fn apply_settings_to_app(
     let edge_changed = cfg.is_dock_right() != sw.get_dock_right();
     let monitor_changed = cfg.screen_index != sel_idx || cfg.screen_id != selected_id;
     let width_changed = cfg.sidebar_width != (sw.get_sidebar_width().clamp(180, 360) as u32);
-    let appbar_changed = cfg.use_app_bar != sw.get_use_app_bar();
+    let use_app_bar = cfg!(windows) || sw.get_use_app_bar();
+    let appbar_changed = cfg.use_app_bar != use_app_bar;
     let always_top_changed = cfg.always_top != sw.get_always_top();
     let click_through_changed = cfg.click_through != sw.get_click_through();
     let tray_changed = cfg.show_tray_icon != sw.get_show_tray_icon();
@@ -569,7 +568,7 @@ fn apply_settings_to_app(
     cfg.set_dock_right(sw.get_dock_right());
     cfg.screen_index = sel_idx;
     cfg.screen_id = selected_id;
-    cfg.use_app_bar = sw.get_use_app_bar();
+    cfg.use_app_bar = use_app_bar;
     cfg.always_top = sw.get_always_top();
     cfg.run_at_startup = sw.get_run_at_startup();
     cfg.initially_hidden = sw.get_initially_hidden();
@@ -1288,25 +1287,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    let ui_weak_mode = ui.as_weak();
-    let config_mode = config.clone();
-    let appbar_mode = appbar_holder.clone();
-    let hwnd_toggle_mode = hwnd_holder.clone();
-    ui.on_request_toggle_mode(move || {
-        if let Some(ui) = ui_weak_mode.upgrade() {
-            let mut cfg = config_mode.borrow_mut();
-            cfg.use_app_bar = !cfg.use_app_bar;
-            ui.set_is_appbar(cfg.use_app_bar);
-            let _ = cfg.save();
-            if let Ok(mut ab_guard) = appbar_mode.try_borrow_mut()
-                && let Some(ab) = ab_guard.as_mut()
-            {
-                ab.set_appbar_mode(cfg.use_app_bar);
-            }
-            apply_theme_to_app(&ui, &cfg, *hwnd_toggle_mode.borrow());
-        }
-    });
-
     let open_settings_ctx = SettingsOpenCtx {
         settings_holder: settings_holder.clone(),
         ui_weak: ui.as_weak(),
@@ -1365,11 +1345,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "windows")]
     let pawnio_dismiss_poll = pawnio_dismiss_pending.clone();
 
+    #[cfg(windows)]
+    let mut last_registration_check = std::time::Instant::now();
     let telemetry_timer = slint::Timer::default();
     telemetry_timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(100),
         move || {
+            #[cfg(windows)]
+            if *is_vis_clone.borrow() && *hwnd_timer.borrow() != 0 {
+                tray::win32::refresh_fullscreen(*hwnd_timer.borrow());
+                if last_registration_check.elapsed() >= Duration::from_secs(2) {
+                    last_registration_check = std::time::Instant::now();
+                    if let Ok(mut guard) = appbar_tray.try_borrow_mut()
+                        && let Some(bar) = guard.as_mut()
+                    {
+                        bar.ensure_registered();
+                    }
+                }
+            }
             // Poll eventos da bandeja (Tray)
             if let Ok(tray_guard) = tray_ref.try_borrow()
                 && let Some(tray) = tray_guard.as_ref()
@@ -1393,6 +1387,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             *hwnd_timer.borrow(),
                         );
                     }
+                }
+
+                #[cfg(windows)]
+                if events.toggle_appbar
+                    && *is_vis_clone.borrow()
+                    && let Ok(mut guard) = appbar_tray.try_borrow_mut()
+                    && let Some(bar) = guard.as_mut()
+                {
+                    let culture = config_poll.borrow().culture.clone();
+                    bar.toggle_reservation(|| {
+                        use windows::Win32::UI::WindowsAndMessaging::{
+                            IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW,
+                        };
+                        use windows::core::HSTRING;
+                        let strings = i18n::load_locale(&culture);
+                        let title =
+                            HSTRING::from(format!("ZenithBar — {}", strings.hotkey_reserve_label));
+                        let body = HSTRING::from(strings.appbar_pause_warning);
+                        let owner =
+                            windows::Win32::Foundation::HWND(*hwnd_timer.borrow() as *mut _);
+                        unsafe {
+                            MessageBoxW(
+                                Some(owner),
+                                &body,
+                                &title,
+                                MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+                            ) == IDYES
+                        }
+                    });
                 }
 
                 if events.open_settings {
@@ -1471,21 +1494,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             apply_theme_to_app(ui, &cfg, *hwnd_timer.borrow());
                         }
                     }
-                }
-
-                if events.toggle_appbar
-                    && let Some(ui) = ui_weak_timer.upgrade()
-                {
-                    let mut cfg = config_poll.borrow_mut();
-                    cfg.use_app_bar = !cfg.use_app_bar;
-                    ui.set_is_appbar(cfg.use_app_bar);
-                    let _ = cfg.save();
-                    if let Ok(mut ab_guard) = appbar_tray.try_borrow_mut()
-                        && let Some(ab) = ab_guard.as_mut()
-                    {
-                        ab.set_appbar_mode(cfg.use_app_bar);
-                    }
-                    apply_theme_to_app(&ui, &cfg, *hwnd_timer.borrow());
                 }
 
                 if events.reload_sensors {
@@ -1650,15 +1658,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         );
                         ab.attach_window(ui_weak_init.clone());
 
-                        if cfg.use_app_bar && !cfg.initially_hidden {
+                        if !cfg.initially_hidden {
                             log_msg("Registrando Windows AppBar...");
                             if ab.register() {
                                 log_msg("AppBar registrado com sucesso!");
                             } else {
                                 log_msg("Aviso: Falha ao registrar AppBar.");
                             }
-                        } else if !cfg.initially_hidden {
-                            ab.update_position();
                         }
 
                         // Reaplica DWM/Acrylic após AppBarManager::apply_window_styles (SWP_FRAMECHANGED)

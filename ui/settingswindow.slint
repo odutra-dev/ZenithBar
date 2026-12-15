@@ -298,8 +298,6 @@ export component SettingsWindow inherits Window {
     in-out property <string> i18n_hotkey_edge_desc: "Instantly moves sidebar between Left and Right";
     in-out property <string> i18n_hotkey_screen_label: "Cycle Active Monitor";
     in-out property <string> i18n_hotkey_screen_desc: "Moves sidebar to next connected display";
-    in-out property <string> i18n_hotkey_reserve_label: "Toggle Space Reservation (AppBar)";
-    in-out property <string> i18n_hotkey_reserve_desc: "Toggles space reservation for maximized windows";
 
     // Buttons
     in-out property <string> i18n_btn_cancel: "Cancel";
@@ -311,6 +309,9 @@ export component SettingsWindow inherits Window {
     in-out property <int> monitor_idx: 0;
     in-out property <int> monitor_count: 1;
     in-out property <[string]> monitor_names: [];
+    in property <string> i18n_hotkey_reserve_label;
+    in property <string> i18n_hotkey_reserve_desc;
+    in property <bool> can_disable_appbar: false;
     in-out property <bool> use_app_bar: true;
     in-out property <bool> always_top: true;
     in-out property <bool> run_at_startup: false;
@@ -356,7 +357,6 @@ export component SettingsWindow inherits Window {
     in-out property <string> hotkey_toggle: "Ctrl+Shift+S";
     in-out property <string> hotkey_cycle_edge: "Ctrl+Shift+E";
     in-out property <string> hotkey_cycle_screen: "Ctrl+Shift+M";
-    in-out property <string> hotkey_reserve_space: "Ctrl+Shift+R";
 
     VerticalLayout {
         padding: 16px;
@@ -572,7 +572,7 @@ export component SettingsWindow inherits Window {
                         }
                     }
 
-                    SettingItem {
+                    if root.can_disable_appbar : SettingItem {
                         label: root.i18n_appbar_label;
                         description: root.i18n_appbar_desc;
                         CheckBox {
@@ -1209,32 +1209,17 @@ export component SettingsWindow inherits Window {
                         }
                     }
 
-                    SettingItem {
+                    if !root.can_disable_appbar : SettingItem {
                         label: root.i18n_hotkey_reserve_label;
                         description: root.i18n_hotkey_reserve_desc;
-                        HorizontalLayout {
-                            alignment: center;
-                            spacing: 8px;
-                            Rectangle {
-                                background: SettingsTheme.subtle_bg;
-                                border-radius: 4px;
-                                border-width: 1px;
-                                border-color: #f59e0b60;
-                                height: 30px;
-                                HorizontalLayout {
-                                    padding-left: 12px;
-                                    padding-right: 12px;
-                                    Text {
-                                        text: root.hotkey_reserve_space;
-                                        color: #f59e0b;
-                                        font-size: 12px;
-                                        font-weight: 700;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                            }
+                        Text {
+                            text: "Ctrl+Shift+R";
+                            color: #f59e0b;
+                            font-weight: 700;
+                            vertical-alignment: center;
                         }
                     }
+
                 }
             }
         }

@@ -159,6 +159,7 @@ pub struct I18nStrings {
     pub hotkey_edge_desc: String,
     pub hotkey_screen_label: String,
     pub hotkey_screen_desc: String,
+    pub appbar_pause_warning: String,
     pub hotkey_reserve_label: String,
     pub hotkey_reserve_desc: String,
 
