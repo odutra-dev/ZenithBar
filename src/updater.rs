@@ -14,10 +14,11 @@ pub struct ReleaseInfo {
 
 fn parse_version(v: &str) -> (u32, u32, u32) {
     let clean = v.trim_start_matches(['v', 'V']);
-    let mut parts = clean.split('.');
+    let core = clean.split_once(['-', '+']).map_or(clean, |(core, _)| core);
+    let mut parts = core.split('.');
     let maj = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
     let min = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    let pat = parts.next().and_then(|s| s.split('-').next().and_then(|p| p.parse().ok())).unwrap_or(0);
+    let pat = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
     (maj, min, pat)
 }
 
@@ -370,6 +371,12 @@ mod tests {
         assert_eq!(parse_version("V1.2.3-rc.1"), (1, 2, 3));
         assert_eq!(parse_version("2.10"), (2, 10, 0));
         assert_eq!(parse_version("invalid"), (0, 0, 0));
+    }
+
+    #[test]
+    fn build_metadata_does_not_change_patch_order() {
+        assert!(is_newer_version("v1.2.4+build.5", "1.2.3"));
+        assert!(!is_newer_version("1.2.4", "1.2.4+build.5"));
     }
 
     #[test]
