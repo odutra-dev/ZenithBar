@@ -436,6 +436,7 @@ impl AppConfig {
     pub(crate) fn load_from_paths(settings_path: &Path, legacy_toml: Option<&Path>) -> (Self, bool) {
         if let Ok(content) = fs::read_to_string(settings_path)
             && let Ok(mut cfg) = serde_json::from_str::<Self>(&content) {
+                cfg.polling_interval = cfg.polling_interval.clamp(100, 10_000);
                 cfg.sidebar_width = cfg.sidebar_width.clamp(180, 360);
                 cfg.cpu_alert_temp = cfg.cpu_alert_temp.clamp(MIN_ALERT_TEMP_C, MAX_ALERT_TEMP_C);
                 cfg.gpu_alert_temp = cfg.gpu_alert_temp.clamp(MIN_ALERT_TEMP_C, MAX_ALERT_TEMP_C);
@@ -464,7 +465,9 @@ impl AppConfig {
                     }
                     if let Ok(legacy) = toml::from_str::<LegacyConfig>(&content) {
                         let mut cfg = Self::default();
-                        if let Some(r) = legacy.refresh_interval_ms { cfg.polling_interval = r; }
+                        if let Some(r) = legacy.refresh_interval_ms {
+                            cfg.polling_interval = r.clamp(100, 10_000);
+                        }
                         if let Some(d) = legacy.dock_right { cfg.set_dock_right(d); }
                         if let Some(u) = legacy.use_appbar { cfg.use_app_bar = u; }
                         if let Some(w) = legacy.bar_width { cfg.sidebar_width = w.clamp(180, 360); }
@@ -617,6 +620,20 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn polling_interval_is_bounded_before_conversion_to_ui_integer() {
+        let dir = unique_temp_dir("polling");
+        let settings = dir.join("Settings.json");
+        let legacy = dir.join("config.toml");
+        fs::write(&legacy, "refresh_interval_ms = 0").unwrap();
+        let (cfg, _) = AppConfig::load_from_paths(&settings, Some(&legacy));
+        assert_eq!(cfg.polling_interval, 100);
+        fs::write(&settings, r#"{"PollingInterval":4294967295}"#).unwrap();
+        let (cfg, _) = AppConfig::load_from_paths(&settings, None);
+        assert_eq!(cfg.polling_interval, 10_000);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
