@@ -176,14 +176,18 @@ fn appbar_show(
 ) {
     if let Some(ab_mgr) = ab.as_mut() {
         ab_mgr.show_window();
-        ab_mgr.register();
+        if cfg.use_app_bar {
+            ab_mgr.register();
+        } else {
+            ab_mgr.update_position();
+        }
     } else {
         let _ = ui.show();
     }
     apply_theme_to_app(ui, cfg, hwnd_raw);
     *is_vis.borrow_mut() = true;
     let _ = ctrl_tx.send(TelemetryControl::SetPaused(false));
-    log_msg("Barra reexibida na tela (AppBar registrado).");
+    log_msg("Barra reexibida na tela.");
 }
 
 fn relaunch_self_and_quit(ab: &mut Option<AppBarManager>) {
@@ -648,6 +652,16 @@ fn apply_settings_to_app(
     tray::win32::set_always_top_state(cfg.always_top);
     tray::win32::set_tray_culture(&cfg.culture);
 
+    #[cfg(target_os = "windows")]
+    if tray_changed {
+        // AppBar notifications use the window subclass even without an icon.
+        *tray_holder = None;
+        let mut tray = TrayIcon::new(hwnd_raw);
+        if tray.init(cfg.show_tray_icon) {
+            *tray_holder = Some(tray);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
     if tray_changed {
         if cfg.show_tray_icon {
             if tray_holder.is_none() {
@@ -1612,15 +1626,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         log_msg("Efeitos DWM aplicados.");
 
-                        // 2. Tray Icon
-                        if cfg.show_tray_icon {
-                            let mut tray = TrayIcon::new(hwnd_isize);
-                            if tray.init() {
-                                log_msg("Ãcone na bandeja do sistema inicializado com sucesso.");
-                                *tray_init.borrow_mut() = Some(tray);
-                            } else {
-                                log_msg("Aviso: Falha ao inicializar ícone na bandeja.");
-                            }
+                        let mut tray = TrayIcon::new(hwnd_isize);
+                        if tray.init(cfg.show_tray_icon) {
+                            *tray_init.borrow_mut() = Some(tray);
+                        } else {
+                            log_msg("Aviso: falha ao inicializar eventos da janela.");
                         }
 
                         // 3. AppBar com estilos que ocultam da barra de tarefas (WS_EX_TOOLWINDOW)

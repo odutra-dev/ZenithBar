@@ -109,8 +109,8 @@ pub mod win32 {
         SHAppBarMessage,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, SW_HIDE, SW_SHOW,
-        SWP_FRAMECHANGED, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+        GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST,
+        SW_HIDE, SW_SHOW, SWP_FRAMECHANGED, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
         ShowWindow,
     };
 
@@ -343,7 +343,10 @@ pub mod win32 {
                     SHAppBarMessage(ABM_SETPOS, &mut abd);
                 }
 
-                let insert_after = if self.always_top {
+                // Shell position notifications can arrive while a fullscreen app is active.
+                let insert_after = if crate::tray::win32::is_fullscreen_covered() {
+                    HWND_BOTTOM
+                } else if self.always_top {
                     HWND_TOPMOST
                 } else {
                     HWND_NOTOPMOST
@@ -356,9 +359,7 @@ pub mod win32 {
                     abd.rc.top,
                     abd.rc.right - abd.rc.left,
                     abd.rc.bottom - abd.rc.top,
-                    SWP_SHOWWINDOW
-                        | SWP_FRAMECHANGED
-                        | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE,
+                    SWP_FRAMECHANGED | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE,
                 );
 
                 use windows::Win32::Graphics::Gdi::{InvalidateRect, UpdateWindow};

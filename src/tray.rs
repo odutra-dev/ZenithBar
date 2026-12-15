@@ -192,50 +192,59 @@ pub mod win32 {
             }
         }
 
-        pub fn init(&mut self) -> bool {
+        pub fn init(&mut self, show_icon: bool) -> bool {
             if self.hwnd.0.is_null() {
                 return false;
             }
 
             unsafe {
-                let icon = Self::load_app_icon();
-                let mut tip = [0u16; 128];
-                let title = "ZenithBar - Hardware Diagnostics\0"
-                    .encode_utf16()
-                    .collect::<Vec<u16>>();
-                for (i, c) in title.iter().take(127).enumerate() {
-                    tip[i] = *c;
+                if show_icon {
+                    let icon = Self::load_app_icon();
+                    let mut tip = [0u16; 128];
+                    let title = "ZenithBar - Hardware Diagnostics\0"
+                        .encode_utf16()
+                        .collect::<Vec<u16>>();
+                    for (i, c) in title.iter().take(127).enumerate() {
+                        tip[i] = *c;
+                    }
+
+                    let mut nid = NOTIFYICONDATAW {
+                        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+                        hWnd: self.hwnd,
+                        uID: 1,
+                        uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+                        uCallbackMessage: WM_TRAYICON,
+                        hIcon: icon,
+                        szTip: tip,
+                        ..Default::default()
+                    };
+
+                    let res = Shell_NotifyIconW(NIM_ADD, &mut nid).as_bool();
+                    self.is_added = res;
                 }
-
-                let mut nid = NOTIFYICONDATAW {
-                    cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
-                    hWnd: self.hwnd,
-                    uID: 1,
-                    uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
-                    uCallbackMessage: WM_TRAYICON,
-                    hIcon: icon,
-                    szTip: tip,
-                    ..Default::default()
-                };
-
-                let res = Shell_NotifyIconW(NIM_ADD, &mut nid).as_bool();
-                self.is_added = res;
 
                 // Instala subclass mesmo se o Explorer ainda estiver subindo no boot,
                 // garantindo bloqueio de barra não-cliente e re-registro em TaskbarCreated.
                 let taskbar_msg = RegisterWindowMessageW(w!("TaskbarCreated"));
                 TASKBAR_CREATED_MSG.store(taskbar_msg, Ordering::SeqCst);
-                if SetWindowSubclass(self.hwnd, Some(tray_subclass_proc), TRAY_SUBCLASS_ID, 0)
-                    .as_bool()
+                if SetWindowSubclass(
+                    self.hwnd,
+                    Some(tray_subclass_proc),
+                    TRAY_SUBCLASS_ID,
+                    usize::from(show_icon),
+                )
+                .as_bool()
                 {
                     self.subclassed = true;
                 }
 
-                // Register Global Hotkeys: Ctrl + Shift + S / E / M / R
-                let _ = RegisterHotKey(self.hwnd, HOTKEY_TOGGLE_ID, 0x0006, 0x53);
-                let _ = RegisterHotKey(self.hwnd, HOTKEY_EDGE_ID, 0x0006, 0x45);
-                let _ = RegisterHotKey(self.hwnd, HOTKEY_SCREEN_ID, 0x0006, 0x4D);
-                let _ = RegisterHotKey(self.hwnd, HOTKEY_APPBAR_ID, 0x0006, 0x52);
+                if show_icon {
+                    // Register Global Hotkeys: Ctrl + Shift + S / E / M / R
+                    let _ = RegisterHotKey(self.hwnd, HOTKEY_TOGGLE_ID, 0x0006, 0x53);
+                    let _ = RegisterHotKey(self.hwnd, HOTKEY_EDGE_ID, 0x0006, 0x45);
+                    let _ = RegisterHotKey(self.hwnd, HOTKEY_SCREEN_ID, 0x0006, 0x4D);
+                    let _ = RegisterHotKey(self.hwnd, HOTKEY_APPBAR_ID, 0x0006, 0x52);
+                }
 
                 self.is_added || self.subclassed
             }
@@ -327,18 +336,61 @@ pub mod win32 {
             .into_iter()
             .next()
             .expect("no monitor");
-        let mut bar =
-            crate::AppBarManager::new(raw, crate::DockEdge::Left, 220, monitor, false, false);
+        let mut bar = crate::AppBarManager::new(
+            raw,
+            crate::DockEdge::Left,
+            220,
+            monitor.clone(),
+            true,
+            false,
+        );
         assert!(bar.register());
         let report = crate::dwm::win32::apply_fluent_effects(raw, "mica", true, false);
         assert_eq!(report.failure_summary(), None);
         let mut tray = TrayIcon::new(raw);
-        assert!(tray.init() && tray.is_added && tray.subclassed);
+        assert!(tray.init(true) && tray.is_added && tray.subclassed);
 
         assert!(unsafe { IsWindowVisible(hwnd) }.as_bool());
         let frame = ui.window().take_snapshot().unwrap();
         assert!(frame.as_slice().windows(2).any(|pair| pair[0] != pair[1]));
+        // Simulate loss of this window's reservation without restarting Explorer.
+        use windows::Win32::UI::Shell::{ABM_REMOVE, APPBARDATA, SHAppBarMessage};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SendMessageW, WS_EX_TOPMOST,
+        };
+        let mut data = APPBARDATA {
+            cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+            hWnd: hwnd,
+            ..Default::default()
+        };
+        unsafe {
+            SHAppBarMessage(ABM_REMOVE, &mut data);
+            SendMessageW(hwnd, TASKBAR_CREATED_MSG.load(Ordering::SeqCst), None, None);
+        }
+        let events = tray.poll_events();
+        assert!(
+            events.display_changed,
+            "Explorer restart must trigger AppBar registration"
+        );
+        bar.set_monitor(monitor.clone());
+        let mut current = monitor.clone();
+        crate::monitor::win32::refresh_monitor_work_area(&mut current);
+        assert!(
+            current.work_left > monitor.work_left,
+            "missing desktop reservation"
+        );
+
+        let topmost =
+            || unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 };
+        IS_COVERED_BY_FULLSCREEN.store(true, Ordering::SeqCst);
+        bar.update_position();
+        assert!(!topmost());
+        IS_COVERED_BY_FULLSCREEN.store(false, Ordering::SeqCst);
+        bar.update_position();
+        assert!(topmost());
+
         bar.hide_window();
+        bar.update_position();
         assert!(!unsafe { IsWindowVisible(hwnd) }.as_bool());
         bar.show_window();
         assert!(unsafe { IsWindowVisible(hwnd) }.as_bool());
@@ -359,7 +411,7 @@ pub mod win32 {
         wparam: WPARAM,
         lparam: LPARAM,
         _uid_subclass: usize,
-        _ref_data: usize,
+        show_icon: usize,
     ) -> LRESULT {
         match resolve_frameless_message_action(msg, wparam.0) {
             FramelessMessageAction::Return(res) => return LRESULT(res),
@@ -404,7 +456,12 @@ pub mod win32 {
         if is_backdrop_reapply_message(msg, taskbar_created) {
             SHOULD_REAPPLY_BACKDROP.store(true, Ordering::SeqCst);
             if taskbar_created != 0 && msg == taskbar_created {
-                SHOULD_UPDATE_POS.store(true, Ordering::SeqCst);
+                // Explorer lost the AppBar registration. set_monitor re-registers
+                // active bars after refreshing the work area.
+                SHOULD_REFRESH_DISPLAYS.store(true, Ordering::SeqCst);
+                if show_icon == 0 {
+                    return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+                }
                 unsafe {
                     let icon = TrayIcon::load_app_icon();
                     let mut tip = [0u16; 128];
